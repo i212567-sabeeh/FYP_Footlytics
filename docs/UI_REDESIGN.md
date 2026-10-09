@@ -30,7 +30,7 @@ missing or stale results stay "Unavailable", "Not generated" or "Needs regenerat
 | 6 | Detection & tracking review workspace and frame navigation | 01426d6 |
 | 7 | Pitch visualisations, calibration workspace, heatmap, centroid paths | 0b63423 |
 | 8 | Authentication, users, access requests, clubs, teams, players, squads | d212dcd |
-| 9 | Final QA, accessibility and performance fixes, documentation, end-to-end verification | latest branch commit |
+| 9 | Final QA, accessibility and performance fixes, documentation, end-to-end verification | 1385e3d, c27a66a |
 
 ## Checkpoint log
 
@@ -55,7 +55,9 @@ missing or stale results stay "Unavailable", "Not generated" or "Needs regenerat
   link list scrolls on short landscape screens instead of hiding behind the
   account area; React, React Router and TanStack Query share a `vendor` chunk so no
   chunk exceeds 500 kB; README, DEMO_GUIDE, ARCHITECTURE and IMPLEMENTATION_PLAN
-  updated. Results below.
+  updated; 1385e3d. c27a66a restored the original CRLF endings of four files that
+  Stages 1–4 had rewritten with LF, so the branch diff against `main` contains no
+  line-ending-only changes. Results below.
 
 ## Final verification (Stage 9)
 
