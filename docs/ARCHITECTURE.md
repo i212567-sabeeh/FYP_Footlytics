@@ -87,10 +87,12 @@ interval. Movement is measured over windows of at least
 steps are dominated by bounding-box jitter; runs shorter than a window are not
 measured. Distance sums the Euclidean displacement of each window; active
 duration sums window durations; average speed is total distance / active
-duration and remains null without time; maximum speed is the fastest window.
-Sprint events combine consecutive windows at or above the configured threshold
-(default 7 m/s) and must meet the configured duration (default 1 second). Gaps do
-not create movement or duration. Heatmaps accumulate window time in the starting
+duration and remains null without time. Peak speed is the highest mean speed over
+a continuous span of at least `PLAYER_PEAK_SPEED_WINDOW_SECONDS` (1 s); the fastest
+single window is kept only as a raw maximum. Sprint events merge overlapping 1 s
+spans at or above the configured threshold (default 7 m/s) and must last the
+configured duration (default 1 second). A track without a long enough continuous
+run is not sprint-eligible. Gaps do not create movement or duration. Heatmaps accumulate window time in the starting
 position's backend bin; the browser displays the produced cells and units.
 Measured evidence: [KPI quality report](KPI_QUALITY_REPORT.md).
 

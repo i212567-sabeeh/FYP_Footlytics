@@ -28,6 +28,7 @@ class TrajectoryRun:
     segments: int = 0
     first_frame: int | None = None
     last_frame: int | None = None
+    near_boundary_rows: int = 0
 
 
 def clean_coordinates(
@@ -45,7 +46,7 @@ def clean_coordinates(
     total = summary.valid_mapped_rows
     rows_done = usable = outside = outliers = invalid_time = smoothed = tracks = (
         segments
-    ) = 0
+    ) = near = 0
     first = last = None
     with TemporaryDirectory(prefix="trajectory-", dir=scratch_parent) as workspace:
         ordered = ordered_coordinates(
@@ -72,6 +73,7 @@ def clean_coordinates(
                     rows_done += 1
                     usable += point.usable
                     outside += point.status == "outside_pitch"
+                    near += point.near_boundary
                     outliers += point.status == "jump_outlier"
                     invalid_time += point.status == "invalid_temporal"
                     smoothed += point.status == "smoothed"
@@ -99,4 +101,5 @@ def clean_coordinates(
         segments,
         first,
         last,
+        near,
     )

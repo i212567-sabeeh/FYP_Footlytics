@@ -231,6 +231,8 @@ def test_configurable_sprint_threshold_inclusive_and_min_duration(settings):
         settings,
         player_sprint_speed_threshold_mps=6,
         player_sprint_min_duration_seconds=0.5,
+        # The sustained span must also fit in this 0.5 s run.
+        player_peak_speed_window_seconds=0.5,
     )
     assert output["players"][0].sprint_count == 1
 
@@ -522,3 +524,125 @@ def test_reader_rejects_missing_or_inconsistent_artifact(tmp_path, fault):
 def test_invalid_analytics_settings_rejected(field, value):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, **{field: value})
+
+
+def sampled(speeds, *, start=0.0, x=0.0, dt=0.2, segment=1):
+    """5 Hz positions along X; speeds[i] (m/s) applies to step i."""
+    points = [point(start, x, segment=segment)]
+    t = start
+    for speed in speeds:
+        t, x = round(t + dt, 6), x + speed * dt
+        points.append(point(t, x, segment=segment))
+    return points
+
+
+def test_one_frame_spike_inflates_the_raw_window_maximum_but_not_the_peak(settings):
+    points = sampled([2.0] * 15)  # A steady 2 m/s jog for 3 s.
+    spiked = points[7]
+    points[7] = point(spiked.timestamp, spiked.clean[0] + 1.7)  # One bad foot point.
+    output, run, _ = calculate(points, settings)
+    row = output["players"][0]
+    assert row.max_speed_mps == pytest.approx(10.5)  # (0.4 + 1.7) m / 0.2 s
+    # The 1 s sustained mean dilutes the jump: (3 x 0.4 + 2.1 + 1.3) m / 1 s.
+    assert row.peak_speed_mps == pytest.approx(4.6)
+    assert row.peak_speed_kmh == pytest.approx(4.6 * 3.6)
+    assert row.sprint_count == 0 and row.sprint_eligible
+    assert not output["sprints"] and run.sprint_eligible_tracks == 1
+
+
+def test_sustained_fast_run_is_one_sprint_even_with_a_noisy_slower_window(settings):
+    speeds = [3.0] * 5 + [8.0] * 4 + [6.5] + [8.0] * 5 + [3.0] * 5
+    output, _, _ = calculate(sampled(speeds), settings)
+    row = output["players"][0]
+    (sprint,) = output["sprints"]
+    # Trimmed to the first and last window above 7 m/s; the dip stays inside.
+    assert sprint.start_timestamp == pytest.approx(1.0)
+    assert sprint.end_timestamp == pytest.approx(3.0)
+    assert sprint.duration_seconds == pytest.approx(2.0)
+    assert sprint.distance_metres == pytest.approx(9 * 1.6 + 1.3)
+    assert row.sprint_count == 1 and row.peak_speed_mps == pytest.approx(8.0)
+    assert sprint.max_speed_mps == pytest.approx(8.0)
+    assert row.sprint_duration_seconds == pytest.approx(2.0)
+
+
+def test_single_fast_window_inside_slow_movement_is_not_a_sprint(settings):
+    output, _, _ = calculate(sampled([2.0] * 6 + [11.0] + [2.0] * 6), settings)
+    row = output["players"][0]
+    assert row.max_speed_mps == pytest.approx(11.0)
+    assert row.peak_speed_mps == pytest.approx((4 * 0.4 + 2.2) / 1.0)
+    assert row.sprint_count == 0 and not output["sprints"]
+
+
+def test_fragmented_fast_track_is_insufficient_coverage_not_zero_sprints(settings):
+    first = sampled([8.0] * 4)  # 0.8 s
+    rejected = [point(first[-1].timestamp + 0.2, None)]
+    second = sampled([8.0] * 4, start=first[-1].timestamp + 0.4, x=40)
+    output, run, _ = calculate(first + rejected + second, settings)
+    row = output["players"][0]
+    assert row.longest_continuous_seconds == pytest.approx(0.8)
+    assert row.active_duration_seconds == pytest.approx(1.6)
+    assert row.sprint_eligible is False and row.sprint_count == 0
+    assert row.peak_speed_mps is None and row.max_speed_mps == pytest.approx(8.0)
+    assert run.sprint_eligible_tracks == 0
+
+
+def test_runs_never_bridge_long_gaps_and_short_gaps_are_measured_not_filled(
+    settings,
+):
+    before = sampled([8.0] * 4)
+    after = sampled([8.0] * 4, start=before[-1].timestamp + 3.0, x=50, segment=2)
+    output, _, _ = calculate(before + after, settings)
+    row = output["players"][0]
+    assert row.segment_count == 2 and row.sprint_eligible is False
+    assert not output["sprints"] and row.peak_speed_mps is None
+    # A 0.6 s gap inside one segment is one straight-line window (no samples
+    # are invented), so it counts towards the continuous run.
+    gapped = sampled([4.0] * 3) + sampled([4.0] * 3, start=1.2, x=4.8)
+    output, _, _ = calculate(gapped, settings)
+    row = output["players"][0]
+    assert [i.dt_seconds for i in output["intervals"]] == pytest.approx(
+        [0.2, 0.2, 0.2, 0.6, 0.2, 0.2, 0.2]
+    )
+    assert row.longest_continuous_seconds == pytest.approx(1.8)
+    assert row.peak_speed_mps == pytest.approx(4.0) and row.sprint_eligible
+
+
+def test_very_short_track_has_no_peak_and_no_sprint_decision(settings):
+    output, run, _ = calculate(sampled([9.0]), settings)
+    row = output["players"][0]
+    assert row.max_speed_mps == pytest.approx(9.0)
+    assert row.peak_speed_mps is None and row.peak_speed_kmh is None
+    assert row.longest_continuous_seconds == pytest.approx(0.2)
+    assert row.sprint_eligible is False and row.sprint_count == 0
+    assert run.sprint_eligible_tracks == 0
+
+
+def test_bundles_saved_before_sustained_peaks_remain_readable(tmp_path, settings):
+    from app.schemas.player_analytics import TrackAnalytics
+    from app.services.analytics_artifacts import SUSTAINED_PEAK_FIELDS, read_rows
+
+    output, _, _ = calculate(sampled([3.0] * 8), settings)
+    legacy = [f for f in TrackAnalytics.model_fields if f not in SUSTAINED_PEAK_FIELDS]
+    path = tmp_path / "players.csv"
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=legacy, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerow(output["players"][0].model_dump())
+    (row,) = read_rows(path, "players")
+    assert row.peak_speed_mps is None and row.sprint_eligible is None
+    assert row.total_distance_metres == pytest.approx(
+        output["players"][0].total_distance_metres
+    )
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        stream.write("track_id,unexpected\n1,2\n")
+    with pytest.raises(ValueError):
+        list(read_rows(path, "players"))
+
+
+def test_peak_window_must_cover_at_least_one_movement_window():
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            player_speed_window_seconds=0.5,
+            player_peak_speed_window_seconds=0.4,
+        )

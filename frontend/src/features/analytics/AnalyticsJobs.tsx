@@ -60,7 +60,7 @@ export function AnalyticsJobs({ matchId, jobs, canManage, trajectoriesReady, ass
         <p className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4 text-xs text-slate-400">Current output <AvailabilityBadge state={outputs[type]} /></p>
         {canManage && <div className="mt-4 flex flex-wrap gap-2">
           <button className="button-primary" disabled={disabled} onClick={() => action.mutate({ type })}><Play aria-hidden="true" className="size-4" />
-            {action.isPending && action.variables.type === type ? 'Submitting…' : type === 'player_analytics' ? 'Generate Player Analytics' : 'Generate Team Tactical Analytics'}</button>
+            {action.isPending && action.variables.type === type ? 'Submitting…' : type === 'player_analytics' ? 'Generate Track Analytics' : 'Generate Team Tactical Analytics'}</button>
           {latest && ['failed', 'cancelled'].includes(latest.status) && <button className="button-secondary" aria-label={`Retry ${JOB_LABELS[type]} job ${latest.id}`}
             disabled={disabled} onClick={() => action.mutate({ type, retryId: latest.id })}><RotateCw aria-hidden="true" className="size-4" />Retry</button>}
         </div>}

@@ -8,13 +8,18 @@ from app.core.config import Settings
 from app.cv.homography import (
     compute_homography,
     compute_reprojection_error,
+    leave_one_out_errors,
     transform_points,
 )
 from app.database.base import utc_now
 from app.models.calibration import PitchCalibration
 from app.models.media import MatchVideo
 from app.models.user import User
-from app.schemas.calibration import CalibrationWrite
+from app.schemas.calibration import (
+    CalibrationQualityRead,
+    CalibrationWrite,
+    PitchCalibrationRead,
+)
 from app.services.domain_common import DomainError, commit_record
 from app.services.frame_service import CalibrationFrame, extract_frame
 from app.services.job_service import lock_match_for_media
@@ -23,6 +28,57 @@ from app.services.upload_service import active_video
 
 # Numerical round-off only: 0.1 mm in pitch space, never silently clamp points.
 PITCH_TOLERANCE_METRES = 1e-4
+
+
+def calibration_quality(calibration: PitchCalibration) -> CalibrationQualityRead:
+    """Honest accuracy context for one saved calibration (its own landmarks only)."""
+    image = [(point["x"], point["y"]) for point in calibration.image_points]
+    pitch = [(point["x"], point["y"]) for point in calibration.pitch_points]
+    count = len(image)
+    try:
+        errors = leave_one_out_errors(image, pitch)
+    except ValueError:
+        errors = None
+    if count == 4:
+        note = (
+            "Four landmarks define the homography exactly, so the fit residual is "
+            "about 0 m by construction. It does not validate positional accuracy "
+            "elsewhere on the pitch. Add well-spread landmarks (five or more) to "
+            "measure leave-one-out consistency."
+        )
+    elif errors:
+        note = (
+            "The fit residual is measured on the landmarks used for fitting. "
+            "Leave-one-out consistency predicts each landmark from a fit without "
+            "it; it checks the selected landmarks against one planar homography "
+            "and is not ground-truth player position accuracy."
+        )
+    else:
+        note = (
+            "The fit residual is measured on the landmarks used for fitting and is "
+            "not an independent accuracy check. Leave-one-out consistency could "
+            "not be measured for these landmarks."
+        )
+    return CalibrationQualityRead(
+        fit_point_count=count,
+        fit_residual_metres=calibration.reprojection_error,
+        fit_residual_basis="exact_four_point_fit" if count == 4 else "fit_landmarks",
+        validation_method="leave_one_out" if errors else "none",
+        validation_point_count=len(errors) if errors else 0,
+        validation_mean_error_metres=sum(errors) / len(errors) if errors else None,
+        validation_max_error_metres=max(errors) if errors else None,
+        note=note,
+    )
+
+
+def describe_calibration(
+    calibration: PitchCalibration | None,
+) -> PitchCalibrationRead | None:
+    if calibration is None:
+        return None
+    read = PitchCalibrationRead.model_validate(calibration)
+    read.quality = calibration_quality(calibration)
+    return read
 
 
 def _source(session: Session, match_id: int) -> MatchVideo:

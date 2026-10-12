@@ -2,7 +2,7 @@
 import type { User } from '../../auth/types'
 import type { FootballMatch } from '../../football/types'
 import type { MatchVideo, ProcessingJob } from '../../media/types'
-import type { PlayerAnalytics, TeamAnalytics, TeamAssignment, TeamSnapshot, TrackHeatmap, TrajectoryResult } from '../types'
+import type { PlayerAnalytics, TeamAnalytics, TeamAssignment, TeamSnapshot, TrackCoverageSummary, TrackHeatmap, TrajectoryResult } from '../types'
 
 export const date = '2026-10-04T12:00:00Z'
 export const user: User = { id: 1, email: 'analytics@example.com', full_name: 'Analytics Coach', roles: ['coach'], is_active: true, created_at: date, updated_at: date }
@@ -24,12 +24,19 @@ export const player: PlayerAnalytics = {
   first_timestamp: 0, last_timestamp: 80, segment_count: 2, usable_observation_count: 101, valid_interval_count: 99, excluded_interval_count: 1,
   active_duration_seconds: 65, total_distance_metres: 123.45, average_speed_mps: 123.45 / 65, average_speed_kmh: 123.45 / 65 * 3.6,
   max_speed_mps: 7.5, max_speed_kmh: 27, sprint_count: 2, sprint_distance_metres: 30.5, sprint_duration_seconds: 4.2,
-  speed_window_seconds: 0.2,
+  speed_window_seconds: 0.2, peak_speed_mps: 6.5, peak_speed_kmh: 23.4, longest_continuous_seconds: 40, sprint_eligible: true,
 }
 export const players: PlayerAnalytics[] = [player, { ...player, track_id: 17, observed_coverage_percent: 0, coverage_warning: 'No usable observed intervals.', total_distance_metres: 0,
   segment_count: 1, usable_observation_count: 1, valid_interval_count: 0, excluded_interval_count: 0, last_frame: 0, last_timestamp: 0,
   average_speed_mps: null, average_speed_kmh: null, max_speed_mps: null, max_speed_kmh: null,
-  active_duration_seconds: 0, sprint_count: 0, sprint_distance_metres: 0, sprint_duration_seconds: 0 }]
+  active_duration_seconds: 0, sprint_count: 0, sprint_distance_metres: 0, sprint_duration_seconds: 0,
+  peak_speed_mps: null, peak_speed_kmh: null, longest_continuous_seconds: 0, sprint_eligible: false }]
+export const coverage: TrackCoverageSummary = { match_id: 1, video_id: 2, job_id: 11, video_duration_seconds: 300,
+  track_count: 2, measured_track_count: 1, total_observed_seconds: 65, mean_simultaneous_tracks: 65 / 300,
+  median_observed_seconds: 32.5, p90_observed_seconds: 65, longest_observed_seconds: 65, short_fragment_seconds: 15,
+  short_fragment_count: 1, short_fragment_percent: 50, sprint_eligible_tracks: 1, speed_window_seconds: 0.2,
+  peak_speed_window_seconds: 1, sprint_speed_threshold_mps: 7, sprint_min_duration_seconds: 1, sprint_method: 'sustained_window_mean_v1',
+  warning: 'Track IDs are CV track fragments, not footballers. 2 tracks were measured.' }
 export const assignments: TeamAssignment[] = [
   { match_id: 1, tracking_job_id: 7, track_id: 3, automatic_team: 'team_a', automatic_confidence: 0.9,
     manual_team: null, effective_team: 'team_a', updated_by_user_id: null, created_at: date, updated_at: date },

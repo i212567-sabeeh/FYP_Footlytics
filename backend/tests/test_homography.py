@@ -135,3 +135,26 @@ def test_invalid_opencv_result_rejected(monkeypatch, matrix):
     )
     with pytest.raises(ValueError):
         geometry.compute_homography(RECTANGLE, RECTANGLE)
+
+
+def test_leave_one_out_needs_five_landmarks_and_exposes_a_bad_one():
+    image = [(0, 0), (100, 0), (100, 50), (0, 50), (50, 25), (25, 10)]
+    exact = [(x * 1.05, y * 1.36) for x, y in image]
+    assert geometry.leave_one_out_errors(image[:4], exact[:4]) is None
+    consistent = geometry.leave_one_out_errors(image, exact)
+    assert len(consistent) == 6 and max(consistent) < 1e-3
+    # Only held-out prediction reveals a landmark mislocated by 4 m. Its own
+    # held-out error is exactly the offset; folds that keep it among only five
+    # points are ambiguous for RANSAC (every four fit exactly), so they can
+    # mispredict correct landmarks badly too: the set is flagged inconsistent.
+    shifted = exact[:4] + [(exact[4][0] + 4, exact[4][1]), exact[5]]
+    errors = geometry.leave_one_out_errors(image, shifted)
+    assert errors[4] == pytest.approx(4, abs=1e-3) and max(errors) >= errors[4]
+    assert sum(errors) / len(errors) > 0.5
+    # ... whereas a four-point fit through a wrong landmark has ~0 fit residual.
+    wrong = exact[:3] + [(exact[5][0] + 4, exact[5][1])]
+    four = image[:3] + image[5:6]
+    matrix = geometry.compute_homography(four, wrong)
+    assert geometry.compute_reprojection_error(four, wrong, matrix) < 1e-6
+    with pytest.raises(ValueError):
+        geometry.leave_one_out_errors(image, exact[:5])

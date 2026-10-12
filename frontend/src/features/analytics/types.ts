@@ -49,6 +49,39 @@ export interface PlayerAnalytics extends ObservationCoverage {
   sprint_duration_seconds: number
   /** Minimum duration of one movement measurement; 0 means every consecutive observation. */
   speed_window_seconds?: number
+  /** Highest mean speed over the saved peak window of continuous measurement;
+   * null when no run was that long. Absent/null in results saved before it. */
+  peak_speed_mps?: number | null
+  peak_speed_kmh?: number | null
+  /** Longest continuous measured run (s). */
+  longest_continuous_seconds?: number | null
+  /** false: too little continuous observation to decide whether a sprint occurred. */
+  sprint_eligible?: boolean | null
+}
+
+/** How much of the video the current CV tracks observe (Track IDs are fragments). */
+export interface TrackCoverageSummary {
+  match_id: number
+  video_id: number
+  job_id: number
+  video_duration_seconds: number | null
+  track_count: number
+  measured_track_count: number
+  total_observed_seconds: number
+  mean_simultaneous_tracks: number | null
+  median_observed_seconds: number | null
+  p90_observed_seconds: number | null
+  longest_observed_seconds: number | null
+  short_fragment_seconds: number
+  short_fragment_count: number
+  short_fragment_percent: number | null
+  sprint_eligible_tracks: number | null
+  speed_window_seconds: number
+  peak_speed_window_seconds: number | null
+  sprint_speed_threshold_mps: number
+  sprint_min_duration_seconds: number
+  sprint_method: 'consecutive_windows_v1' | 'sustained_window_mean_v1'
+  warning: string
 }
 
 export interface HeatmapCell {

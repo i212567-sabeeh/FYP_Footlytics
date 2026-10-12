@@ -150,6 +150,7 @@ def _clean(session: Session, job_id: int, attempt: int, settings: Settings) -> N
             max_gap_seconds=settings.trajectory_max_gap_seconds,
             smoothing_window=settings.trajectory_smoothing_window,
             smoothing_max_shift_metres=settings.trajectory_smoothing_max_shift_metres,
+            boundary_tolerance_metres=settings.pitch_boundary_tolerance_metres,
         )
         _running(session, job_id, attempt, current_stage="writing_trajectories")
         session.execute(

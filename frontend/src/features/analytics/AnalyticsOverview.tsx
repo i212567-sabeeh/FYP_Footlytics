@@ -65,14 +65,14 @@ function PlayerGlance({ page }: { page: Page<PlayerAnalytics> }) {
   // Counts only when every track is on this page; otherwise they would be partial.
   const complete = page.offset === 0 && page.items.length === page.total
   return <article className="min-w-0 rounded-xl border border-line bg-canvas/40 p-5" aria-labelledby="glance-players">
-    <h3 id="glance-players" className="flex items-center gap-2 font-semibold text-slate-100"><Activity aria-hidden="true" className="size-4 text-emerald-300" />Player tracks</h3>
+    <h3 id="glance-players" className="flex items-center gap-2 font-semibold text-slate-100"><Activity aria-hidden="true" className="size-4 text-emerald-300" />CV tracks</h3>
     {complete ? <dl className="mt-2 divide-y divide-line">
       <MetricRow label="Partially observed" value={`${count(page.items.filter((row) => row.coverage_warning).length)} of ${count(page.total)}`}
         hint="Tracks whose observed time covers only part of the video." />
       <MetricRow label="Speed measured" value={`${count(page.items.filter((row) => row.average_speed_kmh !== null).length)} of ${count(page.total)}`}
         hint="Speeds need valid movement intervals; other tracks show Unavailable." />
       <MetricRow label="Tracks with sprints" value={`${count(page.items.filter((row) => row.sprint_count > 0).length)} of ${count(page.total)}`} />
-    </dl> : <p className="mt-3 text-sm text-slate-400">Open Players to review all {count(page.total)} tracks page by page.</p>}
+    </dl> : <p className="mt-3 text-sm text-slate-400">Open Tracks to review all {count(page.total)} tracks page by page.</p>}
   </article>
 }
 
@@ -105,7 +105,7 @@ export function AnalyticsOverview({ match, jobs, queries, current, assignmentsCh
       <ul className="mt-3 divide-y divide-line rounded-xl border border-line">
         <ResultRow name="Cleaned trajectories" query={queries.trajectories} onOpen={onOpen}
           detail={trajectories && `Result #${trajectories.job_id} · ${count(trajectories.unique_tracks)} tracks in ${count(trajectories.segments)} segments · metres`} />
-        <ResultRow name="Player analytics" query={queries.players} tab={['players', 'Players']} onOpen={onOpen} detail={players && `${count(players.total)} analyzed tracks`} />
+        <ResultRow name="Track analytics" query={queries.players} tab={['players', 'Tracks']} onOpen={onOpen} detail={players && `${count(players.total)} analyzed CV tracks`} />
         <ResultRow name="Team tactical analytics" query={queries.tactics} tab={['tactics', 'Team Tactics']} onOpen={onOpen} assignmentsChanged={assignmentsChanged}
           detail={tactics && `Result #${tactics.job_id} · minimum ${tactics.summary.min_players_per_team} visible players per team`} />
         <ResultRow name="Team assignments" query={queries.assignments} tab={['assignments', 'Team Assignments']} onOpen={onOpen}

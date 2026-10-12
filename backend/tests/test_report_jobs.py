@@ -162,6 +162,13 @@ def test_synthetic_smoke_saved_inputs_pdf_csv_and_consumer_independence(
     assert exported["player"][5]["effective_team"] == "Team B"  # Manual override.
     assert exported["player"][6]["effective_team"] == "Unknown"
     assert exported["player"][0]["average_speed_kmh"] == "36.0"
+    # Saved before sustained peaks: sprint counts keep the earlier rule's values
+    # and the peak is unavailable rather than recalculated.
+    assert exported["player"][0]["sprint_detection"] == "earlier_rule"
+    assert exported["player"][0]["sprint_count"] == "1"
+    assert exported["player"][0]["peak_speed_mps"] == ""
+    assert float(exported["player"][0]["video_duration_seconds"]) > 0
+    assert float(exported["player"][0]["observed_coverage_percent"]) > 0
     assert exported["team"][0]["avg_width_metres"] == "3.0"
     assert exported["team"][0]["avg_depth_metres"] == "4.0"
     assert exported["team"][0]["avg_centroid_distance_to_opponent_metres"] == ""

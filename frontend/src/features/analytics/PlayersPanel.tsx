@@ -4,22 +4,38 @@ import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, Flame, Footprints, Li
 import type { Page } from '../football/types'
 import { Field, Pager } from '../football/ui'
 import { CoverageSummary } from './HeatmapPanel'
-import { usePlayerDetail } from './api'
-import { duration, metric, movement, speedBasis } from './format'
+import { usePlayerDetail, useTrackCoverage } from './api'
+import { duration, metric, movement, peakBasis, speedBasis, sprintText } from './format'
 import { Metric, ResultState, TeamBadge } from './ResultState'
 import type { PlayerAnalytics, TeamAssignment } from './types'
 
-export type SortKey = 'track_id' | 'active_duration_seconds' | 'total_distance_metres' | 'average_speed_kmh' | 'max_speed_kmh' | 'sprint_count'
+export type SortKey = 'track_id' | 'active_duration_seconds' | 'total_distance_metres' | 'average_speed_kmh' | 'peak_speed_kmh' | 'sprint_count'
 export interface PlayerSort { key: SortKey; descending: boolean }
 function sortPlayers(rows: PlayerAnalytics[], { key, descending }: PlayerSort): PlayerAnalytics[] {
   return [...rows].sort((a, b) => {
-    const first = a[key], second = b[key]
+    const first = a[key] ?? null, second = b[key] ?? null
     if (first === null) return second === null ? a.track_id - b.track_id : 1
     if (second === null) return -1
     return (descending ? second - first : first - second) || a.track_id - b.track_id
   })
 }
-const COLUMNS = ['Track', 'Team', 'Distance', 'Active duration', 'Average speed', 'Maximum speed', 'Sprints', 'Sprint distance'] as const
+const COLUMNS = ['Track', 'Team', 'Observed', 'Distance', 'Average speed', 'Peak speed', 'Sprints', 'Sprint distance'] as const
+
+/** Tracks are fragments: say how much of the video they actually cover. */
+function CoverageBanner({ matchId, version }: { matchId: number; version: string }) {
+  const coverage = useTrackCoverage(matchId, version).data
+  if (!coverage) return null
+  return <div role="note" aria-label="Track coverage" className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm leading-6 text-amber-100">
+    <p className="flex items-start gap-2"><TriangleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />{coverage.warning}</p>
+    <p className="mt-1 text-xs text-amber-200/80">{[
+      `${coverage.track_count.toLocaleString('en-GB')} CV tracks`,
+      `median observed ${metric(coverage.median_observed_seconds, 's')}`,
+      `longest ${metric(coverage.longest_observed_seconds, 's')}`,
+      coverage.mean_simultaneous_tracks !== null ? `${metric(coverage.mean_simultaneous_tracks)} tracks measured at once on average` : null,
+      coverage.sprint_eligible_tracks !== null ? `${coverage.sprint_eligible_tracks.toLocaleString('en-GB')} long enough for a sprint decision` : null,
+    ].filter(Boolean).join(' · ')}</p>
+  </div>
+}
 
 /** Missing values stay visibly Unavailable, muted so measured values stand out. */
 function Value({ text }: { text: string }) {
@@ -43,14 +59,15 @@ export function PlayersPanel({ matchId, version, query, assignments, offset, onO
   }
   return <div className="space-y-6">
     <section className="panel min-w-0" aria-labelledby="players-heading">
-      <h2 id="players-heading" className="flex items-center gap-2 text-xl font-semibold"><Activity aria-hidden="true" className="size-5 text-emerald-300" />Player analytics</h2>
-      <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Tracks belong to this match. They are not automatically linked to named players. Sorting applies to this page only.</p>
-      <ResultState query={query} name="Player analytics">{query.data && <>
+      <h2 id="players-heading" className="flex items-center gap-2 text-xl font-semibold"><Activity aria-hidden="true" className="size-5 text-emerald-300" />Track analytics</h2>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Each row is a CV track: one tracked segment of someone's appearance, not a named footballer. Values are track-level estimates for the observed time only. Sorting applies to this page only.</p>
+      <CoverageBanner matchId={matchId} version={version} />
+      <ResultState query={query} name="Track analytics">{query.data && <>
         <div className="mt-5 flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-end gap-2">
             <Field label="Sort current page"><select className="field-input" value={sort.key} onChange={(e) => onSort({ ...sort, key: e.target.value as SortKey })}>
-              <option value="track_id">Track ID</option><option value="active_duration_seconds">Active duration</option><option value="total_distance_metres">Distance</option>
-              <option value="average_speed_kmh">Average speed</option><option value="max_speed_kmh">Maximum speed</option><option value="sprint_count">Sprint count</option>
+              <option value="track_id">Track ID</option><option value="active_duration_seconds">Observed duration</option><option value="total_distance_metres">Distance</option>
+              <option value="average_speed_kmh">Average speed</option><option value="peak_speed_kmh">Peak speed</option><option value="sprint_count">Sprint count</option>
             </select></Field>
             <button className="button-secondary" aria-label="Reverse sort order" onClick={() => onSort({ ...sort, descending: !sort.descending })}>
               {sort.descending ? <ArrowDownWideNarrow aria-hidden="true" className="size-4" /> : <ArrowUpNarrowWide aria-hidden="true" className="size-4" />}
@@ -59,8 +76,8 @@ export function PlayersPanel({ matchId, version, query, assignments, offset, onO
           <p className="flex items-center gap-2 text-xs text-slate-400"><MousePointerClick aria-hidden="true" className="size-4 text-slate-500" />Select a track for details and its heatmap.</p>
         </div>
         {query.data.total > 0 && <p className="mt-3 text-xs text-slate-500 xl:hidden">Scroll the table sideways to see every metric; the Track column stays visible.</p>}
-        {!query.data.total ? <p className="analytics-state">No analyzed tracks are available in this result.</p> : <div className="analytics-scroll mt-4" tabIndex={0} role="region" aria-label="Player metrics table">
-          <table className="analytics-table"><caption className="sr-only">Observed physical metrics by match Track ID</caption><thead><tr>
+        {!query.data.total ? <p className="analytics-state">No analyzed tracks are available in this result.</p> : <div className="analytics-scroll mt-4" tabIndex={0} role="region" aria-label="Track metrics table">
+          <table className="analytics-table"><caption className="sr-only">Observed movement metrics by CV Track ID</caption><thead><tr>
             {COLUMNS.map((label, index) => <th key={label} scope="col" className={index === 0 ? 'sticky left-0 z-10 bg-canvas' : index > 1 ? 'text-right' : undefined}>{label}</th>)}
           </tr></thead><tbody>{sortPlayers(query.data.items, sort).map((row) => {
             const active = selected === row.track_id
@@ -70,13 +87,15 @@ export function PlayersPanel({ matchId, version, query, assignments, offset, onO
                   aria-label={`View Track ${row.track_id}`} aria-pressed={active} onClick={() => select(row.track_id)}>Track {row.track_id}</button>
               </th>
               <td><TeamBadge trackId={row.track_id} assignments={assignments} /></td>
+              <td className="text-right"><Value text={duration(row.active_duration_seconds)} />
+                {row.observed_coverage_percent !== null && <span className="block text-xs text-slate-400">{`${metric(row.observed_coverage_percent, '%')} of video`}</span>}
+                {row.coverage_warning && <span className="mt-1 flex items-center justify-end gap-1 text-xs text-amber-200" title={row.coverage_warning}>
+                <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />Track fragment</span>}</td>
               <td className="text-right"><Value text={metric(movement(row.total_distance_metres, row), 'm')} /></td>
-              <td className="text-right"><Value text={duration(row.active_duration_seconds)} />{row.coverage_warning && <span className="mt-1 flex items-center justify-end gap-1 text-xs text-amber-200" title={row.coverage_warning}>
-                <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />Partial observation</span>}</td>
               <td className="text-right"><Value text={metric(row.average_speed_kmh, 'km/h')} /></td>
-              <td className="text-right"><Value text={metric(row.max_speed_kmh, 'km/h')} /></td>
-              <td className="text-right"><Value text={row.valid_interval_count ? String(row.sprint_count) : 'Unavailable'} /></td>
-              <td className="text-right"><Value text={metric(movement(row.sprint_distance_metres, row), 'm')} /></td>
+              <td className="text-right"><Value text={metric(row.peak_speed_kmh, 'km/h')} /></td>
+              <td className="text-right"><Value text={sprintText(row)} /></td>
+              <td className="text-right"><Value text={metric(row.sprint_eligible === false ? null : movement(row.sprint_distance_metres, row), 'm')} /></td>
             </tr>
           })}</tbody></table>
         </div>}
@@ -102,6 +121,7 @@ function PlayerDetail({ matchId, version, trackId, assignments, onHeatmap }: {
 }) {
   const query = usePlayerDetail(matchId, version, trackId)
   const row = query.data
+  const peakWindow = useTrackCoverage(matchId, version).data?.peak_speed_window_seconds ?? null
   return <section className="panel" aria-labelledby="track-detail-heading">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-3">
@@ -116,16 +136,21 @@ function PlayerDetail({ matchId, version, trackId, assignments, onHeatmap }: {
         <p className="text-sm text-slate-300">Published result #{row.job_id}. Distances and speeds describe observed cleaned movement; gaps add no movement or time.</p>
         <button className="button-primary shrink-0" onClick={onHeatmap}><Flame aria-hidden="true" className="size-4" />View Track {trackId} heatmap</button>
       </div>
-      <CoverageSummary observed={row.active_duration_seconds} data={row} />
-      <MetricGroup title="Movement" icon={Footprints}>
+      <CoverageSummary observed={row.active_duration_seconds} data={row} observations={row.usable_observation_count} />
+      <MetricGroup title="Movement (this CV track only)" icon={Footprints}>
         <Metric label="Total distance" value={metric(movement(row.total_distance_metres, row), 'm')} />
-        <Metric label="Active duration" value={duration(row.active_duration_seconds)} hint="Sum of valid observed movement intervals." />
+        <Metric label="Observed duration" value={duration(row.active_duration_seconds)} hint="Sum of valid observed movement intervals, not minutes played." />
         <Metric label="Average speed" value={metric(row.average_speed_kmh, 'km/h')} />
-        <Metric label="Maximum speed" value={metric(row.max_speed_kmh, 'km/h')} hint={speedBasis(row.speed_window_seconds)} />
+        <Metric label="Peak speed" value={metric(row.peak_speed_kmh, 'km/h')} hint={peakWindow && row.peak_speed_kmh == null
+          ? `No continuous run of at least ${peakWindow} s was measured on this track.` : peakBasis(peakWindow)} />
+        <Metric label="Fastest single window (raw)" value={metric(row.max_speed_kmh, 'km/h')} hint={speedBasis(row.speed_window_seconds)} />
       </MetricGroup>
       <MetricGroup title="Sprints" icon={Zap}>
-        <Metric label="Sprint count" value={row.valid_interval_count ? row.sprint_count : 'Unavailable'} /><Metric label="Sprint distance" value={metric(movement(row.sprint_distance_metres, row), 'm')} />
-        <Metric label="Sprint duration" value={metric(movement(row.sprint_duration_seconds, row), 's')} />
+        <Metric label="Sprint count" value={sprintText(row)} hint={row.sprint_eligible === false
+          ? 'No continuous run was long enough to decide whether a sprint occurred; this is not a measured zero.' : undefined} />
+        <Metric label="Sprint distance" value={metric(row.sprint_eligible === false ? null : movement(row.sprint_distance_metres, row), 'm')} />
+        <Metric label="Sprint duration" value={metric(row.sprint_eligible === false ? null : movement(row.sprint_duration_seconds, row), 's')} />
+        <Metric label="Longest continuous run" value={metric(row.longest_continuous_seconds, 's')} />
       </MetricGroup>
       <MetricGroup title="Observation quality" icon={ListChecks}>
         <Metric label="Segments" value={row.segment_count} /><Metric label="Usable observations" value={row.usable_observation_count} />

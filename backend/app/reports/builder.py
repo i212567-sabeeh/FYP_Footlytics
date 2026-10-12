@@ -20,8 +20,9 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.reports.data import ReportData
+from app.reports.data import ReportData, table_selection
 from app.schemas.player_analytics import TrackHeatmapRead
+from app.services.player_analytics_service import SHORT_FRAGMENT_SECONDS
 
 INK = colors.HexColor("#173449")
 ACCENT = colors.HexColor("#16786e")
@@ -30,10 +31,16 @@ TEAM_NAMES = {"team_a": "Team A", "team_b": "Team B", "unknown": "Unknown"}
 SECTIONS = [
     "Match information",
     "Executive summary",
-    "Player analytics",
+    "Data quality and coverage",
+    "Track analytics",
     "Team tactical analytics",
     "Methodology and limitations",
 ]
+TRACK_WARNING = (
+    "Track IDs are computer-vision track fragments, not named footballers. A "
+    "track's values describe only the time that track was observed; they are "
+    "track-level estimates, not a player's full match performance."
+)
 
 
 def team_label(assignments: dict[int, str] | None, track_id: int) -> str:
@@ -223,6 +230,8 @@ def build_report(data: ReportData, path: Path) -> list[str]:
                 "within this Match, not named roster players."
             )
         )
+        if data.coverage is not None:
+            story.append(p(data.coverage.warning))
         if data.assignments is None:
             story.append(p("Effective team assignments: Unavailable."))
         else:
@@ -265,68 +274,195 @@ def build_report(data: ReportData, path: Path) -> list[str]:
         )
     )
 
+    cover = data.coverage
+    video = cover.video_duration_seconds if cover else None
+
+    def share(seconds: float) -> str:
+        # A dash means unavailable (the table's convention; the word would wrap).
+        return number(100 * seconds / video, "%") if video else "—"
+
     story.append(PageBreak())
-    heading("Player analytics")
-    story.append(
-        p(
-            "Distance is measured on usable cleaned trajectory intervals. "
-            "Duration is active sampled duration (minutes:seconds), not video "
-            "time or minutes played."
+    heading("Data quality and coverage")
+    story.append(p(TRACK_WARNING))
+    rows: list[list[str]] = []
+    if cover is None:
+        rows.append(["Track coverage", "Unavailable — no current track analytics."])
+    else:
+        rows += [
+            [
+                "CV tracks analysed",
+                f"{cover.track_count:,} ({cover.measured_track_count:,} with "
+                "measured movement)",
+            ],
+            [
+                "Observed time per track",
+                f"median {number(cover.median_observed_seconds, ' s')}; 90th "
+                f"percentile {number(cover.p90_observed_seconds, ' s')}; longest "
+                f"{number(cover.longest_observed_seconds, ' s')}",
+            ],
+            [
+                f"Tracks observed under {cover.short_fragment_seconds:g} s",
+                f"{cover.short_fragment_count:,} of {cover.track_count:,} "
+                f"({number(cover.short_fragment_percent, '%')})",
+            ],
+            [
+                "Observed track time",
+                f"{number(cover.total_observed_seconds, ' s')} over a "
+                f"{number(video, ' s', 0)} video"
+                + (
+                    f"; on average {cover.mean_simultaneous_tracks:.1f} tracks "
+                    "measured at once"
+                    if cover.mean_simultaneous_tracks is not None
+                    else ""
+                ),
+            ],
+            [
+                "Sprint-eligible tracks",
+                "Unavailable (saved with an earlier method)"
+                if cover.sprint_eligible_tracks is None
+                else f"{cover.sprint_eligible_tracks:,} of {cover.track_count:,} "
+                "have a continuous measured run long enough to decide",
+            ],
+        ]
+    if data.assignments is None:
+        rows.append(["Team classification", "Unavailable"])
+    else:
+        tracked = (
+            [row.track_id for row in data.players]
+            if data.players is not None
+            else list(data.assignments)
         )
-    )
+        labels = [team_label(data.assignments, track) for track in tracked]
+        team_a, team_b = labels.count("Team A"), labels.count("Team B")
+        unknown = labels.count("Unknown")
+        rows.append(
+            [
+                "Team classification (tracks)",
+                f"Team A {team_a:,}; Team B {team_b:,}; Unknown {unknown:,}"
+                + (f" ({number(100 * unknown / len(labels), '%')})" if labels else ""),
+            ]
+        )
+    if data.assigned_positions is not None:
+        assigned, usable = data.assigned_positions
+        rows.append(
+            [
+                "Team classification (positions)",
+                f"{assigned:,} of {usable:,} usable positions belong to Team A or B "
+                f"tracks"
+                + (f" ({number(100 * assigned / usable, '%')})" if usable else ""),
+            ]
+        )
+    calibration = data.calibration
+    if calibration is None:
+        rows.append(["Pitch calibration", "Unavailable for the current video."])
+    else:
+        rows.append(
+            [
+                "Pitch calibration",
+                f"{calibration.fit_point_count} landmarks; fit residual "
+                f"{calibration.fit_residual_metres:.2f} m"
+                + (
+                    " (exact four-point fit, about 0 by construction)"
+                    if calibration.fit_residual_basis == "exact_four_point_fit"
+                    else " (on the fitted landmarks)"
+                ),
+            ]
+        )
+        rows.append(
+            [
+                "Independent landmark check",
+                f"leave-one-out mean {calibration.validation_mean_error_metres:.2f} m, "
+                f"max {calibration.validation_max_error_metres:.2f} m over "
+                f"{calibration.validation_point_count} landmarks"
+                if calibration.validation_method == "leave_one_out"
+                else "Not measured: this calibration is not independently validated.",
+            ]
+        )
+    table(["Measure", "Value"], rows, [170, 341])
+    if calibration is not None:
+        story.append(p(calibration.note))
+
+    story.append(PageBreak())
+    heading("Track analytics")
+    story.append(p(TRACK_WARNING))
+    peak_window = cover.peak_speed_window_seconds if cover else None
     story.append(
         p(
-            "A dash (—) means unavailable, including distance and sprints for "
-            "tracks without a measured movement window."
+            "Observed is measured movement time (minutes:seconds) and its share of "
+            "the video, not minutes played. Distance and speeds use usable cleaned "
+            "trajectory intervals. "
+            + (
+                f"Peak speed is the highest mean speed over at least {peak_window:g} s "
+                "of continuous measured movement. "
+                if peak_window
+                else "Peak speed is unavailable for results saved before it was "
+                "introduced; regenerate track analytics to calculate it. "
+            )
+            + "A dash (—) means unavailable; 'Insufficient coverage' means no "
+            "continuous run was long enough to decide whether a sprint occurred."
         )
     )
     if data.players is None:
-        story.append(p("Unavailable — no current player analytics result."))
+        story.append(p("Unavailable — no current track analytics result."))
     elif not data.players:
         story.append(p("No analyzed tracks in the current result."))
     else:
+        shown = table_selection(data.players)
+
+        def sprints(row) -> str:
+            if not row.valid_interval_count:
+                return "—"
+            if row.sprint_eligible is False:
+                return "Insufficient coverage"
+            if row.sprint_eligible is None:
+                return f"{row.sprint_count} (earlier rule)"
+            return str(row.sprint_count)
+
         table(
             [
                 "Track",
                 "Effective team",
+                "Observed",
+                "Share of video",
                 "Distance (m)",
-                "Active duration",
                 "Avg speed (km/h)",
-                "Max speed (km/h)",
+                "Peak speed (km/h)",
                 "Sprints",
-                "Sprint dist. (m)",
-                "Sprint duration",
             ],
             [
                 [
                     f"Track {row.track_id}",
                     team_label(data.assignments, row.track_id),
-                    *(
-                        [
-                            number(row.total_distance_metres),
-                            duration(row.active_duration_seconds),
-                            number(row.average_speed_kmh, missing="—"),
-                            number(row.max_speed_kmh, missing="—"),
-                            str(row.sprint_count),
-                            number(row.sprint_distance_metres),
-                            duration(row.sprint_duration_seconds),
-                        ]
-                        if row.valid_interval_count
-                        # No measured movement window: zeros are not measurements.
-                        else [
-                            "—",
-                            duration(row.active_duration_seconds),
-                            "—",
-                            "—",
-                            "—",
-                            "—",
-                            "—",
-                        ]
-                    ),
+                    duration(row.active_duration_seconds),
+                    share(row.active_duration_seconds),
+                    number(row.total_distance_metres)
+                    if row.valid_interval_count
+                    else "—",
+                    number(row.average_speed_kmh, missing="—"),
+                    number(row.peak_speed_kmh, missing="—"),
+                    sprints(row),
                 ]
-                for row in data.players
+                for row in shown
             ],
-            [59, 60, 55, 55, 59, 59, 51, 57, 56],
+            [52, 60, 54, 56, 60, 66, 66, 97],
+        )
+        listed = {row.track_id for row in shown}
+        omitted = [row for row in data.players if row.track_id not in listed]
+        story.append(
+            p(
+                f"Listed: {len(shown):,} of {len(data.players):,} tracks, longest "
+                "observed first (tracks observed at least "
+                f"{SHORT_FRAGMENT_SECONDS:g} s, or the longest few if too few "
+                "qualify). This order reflects observation coverage, not performance."
+                + (
+                    f" The other {len(omitted):,} tracks (together "
+                    f"{number(sum(r.active_duration_seconds for r in omitted), ' s')} "
+                    "observed) are counted in Data quality and coverage and included "
+                    "in full in the track analytics CSV export."
+                    if omitted
+                    else ""
+                )
+            )
         )
     story.append(PageBreak())
     heading("Team tactical analytics")
@@ -395,11 +531,19 @@ def build_report(data: ReportData, path: Path) -> list[str]:
                 f"Cells: {heatmap.bins_x} × {heatmap.bins_y}."
             )
         )
+        if heatmap.observed_coverage_percent is not None:
+            story.append(
+                p(
+                    f"This CV track covers {heatmap.observed_coverage_percent:.1f}% of "
+                    "the video; the map shows only that observed time and may be "
+                    "one fragment of a player's appearance."
+                )
+            )
         story.append(
             p(
-                f"Detail pages show at most {data.heatmap_limit} tracks with "
-                "usable duration, ordered by Track ID. "
-                "This selection is not a performance ranking."
+                f"Detail pages show up to {data.heatmap_limit} tracks with the "
+                "longest observed duration. This selection reflects observation "
+                "coverage and is not a performance ranking."
             )
         )
 
@@ -420,30 +564,58 @@ def build_report(data: ReportData, path: Path) -> list[str]:
             "Pitch coordinates are metres: X is length; Y is width."
         )
     )
+    sustained = cover is not None and cover.sprint_method == "sustained_window_mean_v1"
     if data.sprint_threshold_mps is not None:
         story.append(
             p(
                 "Published sprint settings: threshold "
                 f"{data.sprint_threshold_mps:g} m/s; minimum duration "
                 f"{data.sprint_min_duration_seconds:g} s. "
-                "These thresholds are configurable."
+                + (
+                    f"A sprint is a continuous period whose mean speed over any "
+                    f"{peak_window:g} s span stays at or above the threshold, "
+                    "trimmed to its first and last window above it. One slower or "
+                    "faster window cannot end or create a sprint; gaps and "
+                    "rejected observations still end it (nothing is interpolated). "
+                    "Tracks without a long enough continuous run are reported as "
+                    "insufficient coverage, not as zero sprints. "
+                    if sustained and peak_window
+                    else "Results saved with the earlier rule required consecutive "
+                    "windows above the threshold. "
+                )
+                + "These thresholds are configurable."
             )
         )
     if data.speed_window_seconds is not None:
         story.append(
             p(
                 "Distance and speeds use straight-line displacement over movement "
-                f"windows of at least {data.speed_window_seconds:g} s; maximum speed "
-                "is the fastest such window, not an instantaneous peak."
+                f"windows of at least {data.speed_window_seconds:g} s. "
+                + (
+                    f"Peak speed is the highest mean over at least {peak_window:g} s "
+                    "of continuous measurement; the fastest single window (raw, "
+                    "sensitive to one-sample position jumps) appears only in the CSV "
+                    "export as max_speed."
+                    if peak_window
+                    else "The saved maximum speed is the fastest such window, not an "
+                    "instantaneous peak, and is sensitive to one-sample position "
+                    "jumps."
+                )
                 if data.speed_window_seconds
                 else "Distance and speeds use every consecutive observation pair; "
                 "maximum speed is the fastest such interval."
             )
         )
     for limitation in [
+        TRACK_WARNING,
         "Track IDs are Match-specific and are not automatically named roster players.",
         "Occlusion and visibility changes can cause tracking errors and ID switches.",
-        "Calibration quality and camera motion affect physical position accuracy.",
+        "Calibration quality and camera motion affect physical position accuracy. "
+        "A calibration's fit residual is not an accuracy measurement; positions, "
+        "distances and speeds have not been validated against ground truth.",
+        "Positions slightly beyond the touch or goal lines (within the configured "
+        "boundary tolerance) are kept as near-boundary observations; positions "
+        "are never moved onto the pitch.",
         "Missing movement cannot be recovered; sampled trajectories may "
         "underestimate real distance.",
         "Sprint thresholds are configurable; results inherit upstream "
@@ -500,4 +672,4 @@ def build_report(data: ReportData, path: Path) -> list[str]:
         onFirstPage=footer,
         onLaterPages=footer,
     )
-    return [*SECTIONS, *(["Player heatmaps"] if data.heatmaps else [])]
+    return [*SECTIONS, *(["Track heatmaps"] if data.heatmaps else [])]

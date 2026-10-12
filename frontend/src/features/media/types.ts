@@ -26,7 +26,7 @@ export type JobType = 'video_preparation' | 'player_detection' | 'player_trackin
 export const JOB_LABELS: Record<JobType, string> = {
   video_preparation: 'Video preparation', player_detection: 'Player detection', player_tracking: 'Player tracking',
   team_classification: 'Team classification', coordinate_mapping: 'Pitch coordinate mapping',
-  trajectory_cleaning: 'Trajectory cleaning', player_analytics: 'Player analytics',
+  trajectory_cleaning: 'Trajectory cleaning', player_analytics: 'Track analytics',
   team_tactical_analytics: 'Team tactical analytics',
   match_report: 'Match PDF report',
 }

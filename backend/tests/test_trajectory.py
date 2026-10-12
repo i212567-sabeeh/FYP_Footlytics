@@ -393,3 +393,99 @@ def test_realistic_trajectory_artifact_smoke(tmp_path, record_property):
             "cleaned_jitter_rmse_metres": float(cleaned_error),
         },
     )
+
+
+EDGES = {
+    "goal_line_x0": (-0.6, 25),
+    "goal_line_x_max": (100.6, 25),
+    "touchline_y0": (50, -0.6),
+    "touchline_y_max": (50, 50.6),
+}
+BEYOND = {
+    "goal_line_x0": (-1.5, 25),
+    "goal_line_x_max": (101.5, 25),
+    "touchline_y0": (50, -1.5),
+    "touchline_y_max": (50, 51.5),
+}
+
+
+@pytest.mark.parametrize("edge", EDGES)
+def test_near_each_boundary_is_usable_flagged_and_never_clamped(edge):
+    x, y = EDGES[edge]
+    result = clean([observation(t, x, y) for t in range(3)])
+    assert all(p.usable and p.near_boundary for p in result)
+    assert all(not p.raw.inside_pitch for p in result)  # Mapping stays strict.
+    assert all(p.clean == p.raw.pitch == (x, y) for p in result)
+
+
+@pytest.mark.parametrize("edge", BEYOND)
+def test_beyond_the_tolerance_at_each_boundary_is_outside(edge):
+    result = clean([observation(0, *BEYOND[edge])])[0]
+    assert result.status == "outside_pitch" and not result.usable
+    assert not result.near_boundary and result.raw.pitch == BEYOND[edge]
+
+
+def test_inside_positions_are_unflagged_and_zero_tolerance_is_strict():
+    inside = clean([observation(0, 0, 0), observation(1, 100, 50)])
+    assert all(p.usable and not p.near_boundary for p in inside)
+    strict = clean([observation(0, -0.2, 25)], pitch_boundary_tolerance_metres=0)[0]
+    assert strict.status == "outside_pitch" and not strict.near_boundary
+
+
+def test_boundary_status_classes_and_tolerance_validation():
+    from app.cv.player_position import boundary_status
+
+    assert boundary_status(10, 10, 105, 68, 1) == "inside"
+    assert boundary_status(0, 68, 105, 68, 1) == "inside"
+    assert boundary_status(-0.99, 10, 105, 68, 1) == "near_boundary"
+    assert boundary_status(105.99, 67, 105, 68, 1) == "near_boundary"
+    assert boundary_status(10, 69.0, 105, 68, 1) == "near_boundary"
+    assert boundary_status(10, 69.01, 105, 68, 1) == "outside"
+    assert boundary_status(-1.01, 10, 105, 68, 1) == "outside"
+    with pytest.raises(ValueError):
+        boundary_status(-0.5, 10, 105, 68, float("nan"))
+
+
+def test_near_boundary_rows_round_trip_through_summary_and_analytics_reader(tmp_path):
+    from app.analytics.trajectory_rows import read_trajectories
+
+    rows = [observation(t / 10, 30 + t / 10, 50.4, track=4) for t in range(6)]
+    rows += [observation(0.6, 31, 53, track=4), observation(0.7, 31, 25, track=9)]
+    path, source = coordinate_fixture(tmp_path, rows)
+    settings = Settings(_env_file=None, storage_dir=tmp_path / "storage")
+    with TrajectoryArtifact(settings, 1, 1, 1, 0) as artifact:
+        run = clean_coordinates(
+            path,
+            source,
+            1000,
+            1,
+            100,
+            settings,
+            artifact.path.parent,
+            write_observation=artifact.write_observation,
+            progress=Mock(),
+        )
+        data = TrajectorySummary(
+            **asdict(run),
+            coordinate_job_id=1,
+            coordinate_attempt=0,
+            pitch_length_metres=100,
+            pitch_width_metres=50,
+            max_plausible_speed_mps=settings.trajectory_max_plausible_speed_mps,
+            max_gap_seconds=settings.trajectory_max_gap_seconds,
+            smoothing_window=settings.trajectory_smoothing_window,
+            smoothing_max_shift_metres=settings.trajectory_smoothing_max_shift_metres,
+            boundary_tolerance_metres=settings.pitch_boundary_tolerance_metres,
+        )
+        artifact.publish()
+        artifact.keep()
+    # 6 near the y=50 touchline stay usable; y=53 is beyond the 1 m band.
+    assert (data.near_boundary_rows, data.outside_pitch_rows) == (6, 1)
+    assert (
+        data.outside_pitch_rows + data.near_boundary_rows == source.outside_pitch_rows
+    )
+    read = list(read_trajectories(artifact.path, data, 1000, 1, 100))
+    usable = [row for row in read if row.clean is not None]
+    assert len(usable) == 7 and max(row.clean[1] for row in usable) > 50
+    with pytest.raises(ValidationError):
+        TrajectorySummary(**{**data.model_dump(), "boundary_tolerance_metres": 0})

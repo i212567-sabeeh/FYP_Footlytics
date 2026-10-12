@@ -34,7 +34,7 @@ export function ReportsPanel({ matchId, version, jobs, canManage, playersReady, 
   const downloadIcon = (kind: DownloadKind) => download.isPending && download.variables === kind
     ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : <Download aria-hidden="true" className="size-4" />
   const exports = [
-    ['player-analytics', 'Player analytics CSV', 'Per-track physical metrics from the current player analytics result.', playersReady, 'Download Player Analytics CSV'],
+    ['player-analytics', 'Track analytics CSV', 'Every CV track with observed duration, coverage, distance, speeds and sprint decisions from the current result. Track IDs are not named players.', playersReady, 'Download Track Analytics CSV'],
     ['team-analytics', 'Team analytics CSV', 'Team geometry summaries from the current team tactical result.', teamsReady, 'Download Team Analytics CSV'],
   ] as const
   return <section className="panel" aria-labelledby="reports-heading">

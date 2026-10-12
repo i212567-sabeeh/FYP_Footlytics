@@ -14,11 +14,12 @@ const STEPS = ['< 25% of peak', '25–50%', '50–75%', '75–100%', 'Peak cell'
 const bound = (metres: number) => String(Number(metres.toFixed(1)))
 const cellArea = (cell: HeatmapCell) => `X ${bound(cell.x_min)}–${bound(cell.x_max)} m, Y ${bound(cell.y_min)}–${bound(cell.y_max)} m`
 
-export function CoverageSummary({ observed, data }: { observed: number; data: ObservationCoverage }) {
+export function CoverageSummary({ observed, data, observations }: { observed: number; data: ObservationCoverage; observations?: number }) {
   return <div className="mt-4 rounded-xl border border-line bg-canvas/40 p-4">
-    <dl className="grid gap-3 text-sm sm:grid-cols-2">
+    <dl className={`grid gap-3 text-sm ${observations === undefined ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
       <div className="rounded-lg border border-line bg-surface px-3 py-2"><dt className="text-xs text-slate-400">Observed / video duration</dt><dd className="mt-1 font-semibold tabular-nums text-slate-100">{metric(observed, 's')} / {metric(data.video_duration_seconds, 's')}</dd></div>
       <div className="rounded-lg border border-line bg-surface px-3 py-2"><dt className="text-xs text-slate-400">Observed coverage</dt><dd className="mt-1 font-semibold tabular-nums text-slate-100">{metric(data.observed_coverage_percent, '%')}</dd></div>
+      {observations !== undefined && <div className="rounded-lg border border-line bg-surface px-3 py-2"><dt className="text-xs text-slate-400">Usable observations</dt><dd className="mt-1 font-semibold tabular-nums text-slate-100">{observations.toLocaleString('en-GB')}</dd></div>}
     </dl>
     {data.coverage_warning && <p className="mt-3 text-sm text-amber-200">{data.coverage_warning}</p>}
     <p className="mt-2 text-xs text-slate-400">Only usable cleaned intervals count. Unseen periods and rejected movement add no occupancy.</p>

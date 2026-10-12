@@ -7,7 +7,7 @@ import { setAccessToken } from '../auth/tokenStorage'
 import type { Role } from '../auth/types'
 import type { ProcessingJob } from '../media/types'
 import * as fixture from './__fixtures__/analytics'
-import { speedBasis } from './format'
+import { peakBasis, speedBasis, sprintText } from './format'
 import { HeatmapView } from './HeatmapPanel'
 import { centroidSegments, seriesPoints } from './series'
 import type { TeamAssignment, TrackTeam } from './types'
@@ -33,6 +33,8 @@ async function defaultApi(input: RequestInfo | URL, options?: RequestInit): Prom
   if (path === '/api/matches/1/calibration') return json(null)
   if (path === '/api/matches/1/player-analytics') return state.missingPlayers
     ? json({ detail: 'Generate player analytics first.' }, 409) : json(page(fixture.players, url))
+  if (path === '/api/matches/1/player-analytics/summary') return state.missingPlayers
+    ? json({ detail: 'Generate player analytics first.' }, 409) : json(fixture.coverage)
   if (/\/player-analytics\/\d+$/.test(path)) {
     const result = fixture.players.find((row) => row.track_id === Number(path.split('/').at(-1)))
     return result ? json(result) : json({ detail: 'Track not found.' }, 404)
@@ -125,9 +127,9 @@ describe('analytics routing and authorization', () => {
     renderPage()
     const overview = await screen.findByRole('tab', { name: 'Overview' })
     overview.focus(); fireEvent.keyDown(overview, { key: 'ArrowRight' })
-    expect(screen.getByRole('tab', { name: 'Players' })).toHaveFocus()
-    expect(screen.getByRole('tab', { name: 'Players' })).toHaveAttribute('aria-selected', 'true')
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Players' }), { key: 'End' })
+    expect(screen.getByRole('tab', { name: 'Tracks' })).toHaveFocus()
+    expect(screen.getByRole('tab', { name: 'Tracks' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Tracks' }), { key: 'End' })
     expect(screen.getByRole('tab', { name: 'Team Assignments' })).toHaveFocus()
   })
   it('clears analytics on session expiry', async () => {
@@ -141,15 +143,19 @@ describe('analytics routing and authorization', () => {
 
 describe('player metrics and selection', () => {
   it('renders API values, null speeds, effective teams and Unknown without invented identities', async () => {
-    renderPage(); await openTab('Players')
+    renderPage(); await openTab('Tracks')
     await screen.findByRole('button', { name: 'View Track 3' })
     const row3 = within(screen.getByRole('button', { name: 'View Track 3' }).closest('tr')!)
     expect(row3.getByText('123.5 m')).toBeVisible()
     expect(row3.getByText('1:05')).toBeVisible()
     expect(row3.getByText('6.8 km/h')).toBeVisible()
-    expect(row3.getByText('27.0 km/h')).toBeVisible()
+    // The table shows the sustained peak, never the raw single-window maximum.
+    expect(row3.getByText('23.4 km/h')).toBeVisible()
+    expect(row3.queryByText('27.0 km/h')).not.toBeInTheDocument()
+    expect(row3.getByText('21.7% of video')).toBeVisible()
     expect(row3.getByText('30.5 m')).toBeVisible()
     expect(row3.getByText('Team A')).toBeVisible()
+    expect(await screen.findByRole('note', { name: 'Track coverage' })).toHaveTextContent('not footballers')
     const row17 = within(screen.getByRole('button', { name: 'View Track 17' }).closest('tr')!)
     // No measured movement window: distance, both speeds, sprints and sprint distance.
     expect(row17.getAllByText('Unavailable')).toHaveLength(5)
@@ -157,26 +163,29 @@ describe('player metrics and selection', () => {
     expect(row17.getByText('Unknown')).toBeVisible()
   })
   it('sorts the current page without changing backend metrics and leaves nulls last', async () => {
-    renderPage(); await openTab('Players')
+    renderPage(); await openTab('Tracks')
     fireEvent.change(await screen.findByLabelText('Sort current page'), { target: { value: 'total_distance_metres' } })
-    const order = () => panel('Player metrics table').getAllByRole('button').map((button) => button.textContent)
+    const order = () => panel('Track metrics table').getAllByRole('button').map((button) => button.textContent)
     expect(order()).toEqual(['Track 17', 'Track 3'])
     fireEvent.click(screen.getByRole('button', { name: 'Reverse sort order' }))
     expect(order()).toEqual(['Track 3', 'Track 17'])
-    fireEvent.change(screen.getByLabelText('Sort current page'), { target: { value: 'max_speed_kmh' } })
+    fireEvent.change(screen.getByLabelText('Sort current page'), { target: { value: 'peak_speed_kmh' } })
     expect(order()).toEqual(['Track 3', 'Track 17'])
     expect(requests(/\/player-analytics\?/)).toHaveLength(1)
   })
   it('selects the correct track details and does not retain the preceding track during loading', async () => {
-    renderPage(); await openTab('Players')
+    renderPage(); await openTab('Tracks')
     fireEvent.click(await screen.findByRole('button', { name: 'View Track 3' }))
     await screen.findByRole('button', { name: 'View Track 3 heatmap' })
     const details = panel('Track 3 details')
-    for (const [label, value] of [['Total distance', '123.5 m'], ['Active duration', '1:05'], ['Average speed', '6.8 km/h'],
-      ['Maximum speed', '27.0 km/h'], ['Sprint count', '2'], ['Sprint distance', '30.5 m'], ['Sprint duration', '4.2 s'], ['Segments', '2'], ['Usable observations', '101']]) {
+    for (const [label, value] of [['Total distance', '123.5 m'], ['Observed duration', '1:05'], ['Average speed', '6.8 km/h'],
+      ['Peak speed', '23.4 km/h'], ['Fastest single window (raw)', '27.0 km/h'], ['Sprint count', '2'], ['Sprint distance', '30.5 m'],
+      ['Sprint duration', '4.2 s'], ['Longest continuous run', '40.0 s'], ['Segments', '2']]) {
       expectMetric(details, label!, value!)
     }
-    expect(details.getByText('Fastest movement window of at least 0.2 s, not an instantaneous peak.')).toBeVisible()
+    expect(details.getAllByText('Usable observations')).toHaveLength(2)  // Coverage summary and quality group.
+    expect(details.getByText('Fastest single movement window of at least 0.2 s. Raw: one jumpy foot point can inflate it.')).toBeVisible()
+    expect(await details.findByText('Highest mean speed over at least 1 s of continuous measured movement.')).toBeVisible()
     let finish!: (response: Response) => void
     fetchMock.mockImplementation((input, options) => String(input).endsWith('/player-analytics/17')
       ? new Promise((resolve) => { finish = resolve }) : defaultApi(input, options))
@@ -193,7 +202,7 @@ describe('player metrics and selection', () => {
     expect(requests(/\/player-analytics\/17$/)).toHaveLength(1)
   })
   it('does not reuse a previous match or selected track on navigation', async () => {
-    renderPage(); await openTab('Players')
+    renderPage(); await openTab('Tracks')
     fireEvent.click(await screen.findByRole('button', { name: 'View Track 3' }))
     await screen.findByRole('button', { name: 'View Track 3 heatmap' })
     fetchMock.mockImplementation((input, options) => {
@@ -205,17 +214,17 @@ describe('player metrics and selection', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Test: another match' }))
     expect(await screen.findByText('Other match')).toBeVisible()
-    await openTab('Players')
-    expect(await screen.findByText('Player analytics have not been generated yet.')).toBeVisible()
+    await openTab('Tracks')
+    expect(await screen.findByText('Track analytics have not been generated yet.')).toBeVisible()
     expect(screen.queryByText('123.5 m')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Track 3 details' })).not.toBeInTheDocument()
   })
   it('distinguishes unavailable assignment data from known Unknown labels', async () => {
     fetchMock.mockImplementation((input, options) => String(input).includes('/team-assignments')
       ? Promise.resolve(json({ detail: 'Assignments are stale.' }, 409)) : defaultApi(input, options))
-    renderPage(); await openTab('Players')
+    renderPage(); await openTab('Tracks')
     expect(await screen.findAllByText('Team unavailable')).toHaveLength(2)
-    expect(panel('Player metrics table').queryByText('Unknown')).not.toBeInTheDocument()
+    expect(panel('Track metrics table').queryByText('Unknown')).not.toBeInTheDocument()
   })
 })
 
@@ -234,7 +243,7 @@ describe('observed occupancy heatmaps', () => {
     expect(screen.getByLabelText('Occupancy intensity legend')).toHaveTextContent('0–80.0%')
   })
   it('loads only the selected track heatmap and explicitly handles empty occupancy', async () => {
-    renderPage(); await openTab('Players')
+    renderPage(); await openTab('Tracks')
     fireEvent.click(await screen.findByRole('button', { name: 'View Track 3' }))
     fireEvent.click(await screen.findByRole('button', { name: 'View Track 3 heatmap' }))
     expect(await screen.findByRole('img', { name: /Track 3 occupancy heatmap/ })).toBeVisible()
@@ -344,14 +353,14 @@ describe('manual team assignment review', () => {
   it('gives Club Management read-only assignments and processing', async () => {
     state.role = 'club_management'; renderPage()
     expect(await screen.findByText(/Read-only analytics/)).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Generate Player Analytics' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Generate Track Analytics' })).not.toBeInTheDocument()
     await openTab('Team Assignments')
     expect(await screen.findByText('Read-only assignment review.')).toBeVisible()
     expect(screen.queryByLabelText('Override Track 3')).not.toBeInTheDocument()
     expect(panel('Team assignment table').getByText('90.0%')).toBeVisible()
   })
   it('refreshes effective labels, clears overrides and invalidates tactics without refetching physical analytics', async () => {
-    renderPage(); await openTab('Players')
+    renderPage(); await openTab('Tracks')
     await screen.findByRole('button', { name: 'View Track 3' })
     const physicalRequests = requests(/\/player-analytics/).length
     const tacticalRequests = requests(/\/team-analytics$/).length
@@ -367,7 +376,7 @@ describe('manual team assignment review', () => {
     await openTab('Team Tactics')
     expect(await screen.findByText('Team assignments changed. Regenerate team tactical analytics.')).toBeVisible()
     expect(screen.queryByRole('region', { name: 'Team A' })).not.toBeInTheDocument()
-    await openTab('Players')
+    await openTab('Tracks')
     expect(await screen.findByRole('button', { name: 'View Track 3' })).toBeVisible()
     expect(requests(/\/player-analytics/)).toHaveLength(physicalRequests)
     await openTab('Team Assignments')
@@ -399,37 +408,37 @@ describe('availability and queued analytics', () => {
   it('shows missing prerequisites and missing analytics rather than fabricated zero metrics', async () => {
     state.missingPlayers = state.missingTactics = state.missingTrajectories = true
     renderPage()
-    expect(await screen.findByText('Player analytics have not been generated yet.')).toBeVisible()
+    expect(await screen.findByText('Track analytics have not been generated yet.')).toBeVisible()
     expect(await screen.findByText('Team tactical analytics have not been generated yet.')).toBeVisible()
     expectMetric(panel('Analysis overview'), 'Analyzed tracks', 'Unavailable')
     expect(screen.getByText(/Current trajectory cleaning must be completed first/)).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Generate Player Analytics' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Generate Track Analytics' })).toBeDisabled()
   })
   it('requires team assignments for team tactics while leaving physical analytics available', async () => {
     state.assignments = []; renderPage()
     expect(await screen.findByText(/Current team assignments are required/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Generate Team Tactical Analytics' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Generate Player Analytics' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Generate Track Analytics' })).toBeEnabled()
   })
-  it.each(['Player Analytics', 'Team Tactical Analytics'] as const)('explicitly queues %s and prevents overlapping jobs', async (type) => {
+  it.each([['Track Analytics', 'player-analytics'], ['Team Tactical Analytics', 'team-tactical-analytics']] as const)('explicitly queues %s and prevents overlapping jobs', async (type, endpoint) => {
     renderPage()
     const button = await screen.findByRole('button', { name: `Generate ${type}` })
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
-    await waitFor(() => expect(requests(new RegExp(`/jobs/${type.toLowerCase().replaceAll(' ', '-')}$`))).toHaveLength(1))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Player Analytics' })).toBeDisabled())
+    await waitFor(() => expect(requests(new RegExp(`/jobs/${endpoint}$`))).toHaveLength(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Track Analytics' })).toBeDisabled())
     expect(screen.getByRole('button', { name: 'Generate Team Tactical Analytics' })).toBeDisabled()
   })
   it('polls real progress and refreshes physical results once a job completes', async () => {
     state.jobs = [{ ...fixture.job, id: 13, status: 'running', current_stage: 'reading_trajectories', progress_percent: 42 }]
     renderPage()
-    const progress = await screen.findByRole('progressbar', { name: 'Player analytics progress' })
+    const progress = await screen.findByRole('progressbar', { name: 'Track analytics progress' })
     expect(progress).toHaveAttribute('value', '42')
     expect(screen.getByText('Stage: reading trajectories')).toBeVisible()
     await waitFor(() => expect(requests(/\/player-analytics\?/)).toHaveLength(1))
     state.jobs = [{ ...state.jobs[0]!, status: 'completed', progress_percent: 100, current_stage: 'completed' }]
     await waitFor(() => expect(requests(/\/player-analytics\?/)).toHaveLength(2), { timeout: 4000 })
-    expect(screen.queryByRole('progressbar', { name: 'Player analytics progress' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('progressbar', { name: 'Track analytics progress' })).not.toBeInTheDocument()
     const terminalRequests = requests(/\/jobs\?/).length
     await new Promise((resolve) => setTimeout(resolve, 2200))
     expect(requests(/\/jobs\?/)).toHaveLength(terminalRequests)
@@ -439,19 +448,19 @@ describe('availability and queued analytics', () => {
     fetchMock.mockImplementation((input, options) => options?.method === 'POST'
       ? new Promise((resolve) => { finish = resolve }) : defaultApi(input, options))
     renderPage()
-    const button = await screen.findByRole('button', { name: 'Generate Player Analytics' })
+    const button = await screen.findByRole('button', { name: 'Generate Track Analytics' })
     await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button)
     expect(await screen.findByRole('button', { name: 'Submitting…' })).toBeDisabled()
     fireEvent.click(button)
     expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
     finish(json({ ...fixture.job, id: 13, status: 'queued', progress_percent: 0 }, 202))
-    await screen.findByRole('button', { name: 'Generate Player Analytics' })
+    await screen.findByRole('button', { name: 'Generate Track Analytics' })
   })
   it('shows safe job failures and retries through the existing job API', async () => {
     state.jobs = [{ ...fixture.job, status: 'failed', error_message: 'Source changed. Regenerate analytics.' }]
     renderPage()
     expect(await screen.findByText('Source changed. Regenerate analytics.')).toBeVisible()
-    const retry = await screen.findByRole('button', { name: 'Retry Player analytics job 11' })
+    const retry = await screen.findByRole('button', { name: 'Retry Track analytics job 11' })
     await waitFor(() => expect(retry).toBeEnabled()); fireEvent.click(retry)
     await waitFor(() => expect(requests(/\/jobs\/11\/retry$/)).toHaveLength(1))
   })
@@ -459,20 +468,20 @@ describe('availability and queued analytics', () => {
     fetchMock.mockImplementation((input, options) => options?.method === 'POST'
       ? Promise.resolve(json({ detail: 'Do not show internal server trace /storage/private.csv' }, 503)) : defaultApi(input, options))
     renderPage()
-    const button = await screen.findByRole('button', { name: 'Generate Player Analytics' })
+    const button = await screen.findByRole('button', { name: 'Generate Track Analytics' })
     await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button)
     expect(await screen.findByRole('alert')).toHaveTextContent('The processing queue is unavailable.')
     expect(screen.queryByText(/private.csv/)).not.toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   })
   it('removes displayed stale metrics on refresh', async () => {
-    renderPage(); await openTab('Players')
+    renderPage(); await openTab('Tracks')
     await screen.findByRole('button', { name: 'View Track 3' })
     fetchMock.mockImplementation((input, options) => String(input).includes('/player-analytics')
       ? Promise.resolve(json({ detail: 'Player analytics are stale after source replacement.' }, 409)) : defaultApi(input, options))
     fireEvent.click(screen.getByRole('button', { name: 'Refresh analytics' }))
-    await openTab('Players')
-    expect(await screen.findByText('Player analytics need to be regenerated.')).toBeVisible()
+    await openTab('Tracks')
+    expect(await screen.findByText('Track analytics need to be regenerated.')).toBeVisible()
     expect(screen.queryByText('123.5 m')).not.toBeInTheDocument()
   })
 })
@@ -510,11 +519,11 @@ describe('analytics workspace', () => {
     expect(within(screen.getByRole('article', { name: 'Team tactical analytics processing' })).getByText('Needs regeneration')).toBeVisible()
   })
   it('keeps the chosen track and sort order when switching tabs', async () => {
-    renderPage(); await openTab('Players')
+    renderPage(); await openTab('Tracks')
     fireEvent.change(await screen.findByLabelText('Sort current page'), { target: { value: 'total_distance_metres' } })
     fireEvent.click(screen.getByRole('button', { name: 'View Track 3' }))
     await screen.findByRole('button', { name: 'View Track 3 heatmap' })
-    await openTab('Overview'); await openTab('Players')
+    await openTab('Overview'); await openTab('Tracks')
     expect(screen.getByLabelText('Sort current page')).toHaveValue('total_distance_metres')
     expect(await screen.findByRole('region', { name: 'Track 3 details' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'View Track 3' })).toHaveAttribute('aria-pressed', 'true')
@@ -529,14 +538,14 @@ describe('analytics workspace', () => {
     expect(screen.getByRole('tabpanel')).toHaveAttribute('id', last.getAttribute('aria-controls'))
     fireEvent.keyDown(last, { key: 'ArrowRight' })
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveFocus()
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Players', 'Team Tactics', 'Heatmap', 'Team Assignments'])
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Tracks', 'Team Tactics', 'Heatmap', 'Team Assignments'])
   })
   it('shows genuine job warnings, retries and the current output state', async () => {
     state.jobs = [{ ...fixture.job, status: 'completed_with_warnings', warning_message: 'Short fragments were excluded.', retry_count: 2 }]
     fetchMock.mockImplementation((input, options) => String(input).includes('/player-analytics?')
       ? Promise.resolve(json({ detail: 'Player analytics are stale after source replacement.' }, 409)) : defaultApi(input, options))
     renderPage()
-    const card = within(await screen.findByRole('article', { name: 'Player analytics processing' }))
+    const card = within(await screen.findByRole('article', { name: 'Track analytics processing' }))
     expect(card.getByText('Completed with warnings')).toBeVisible()
     expect(card.getByText('Job #11 · 100% · Retries: 2')).toBeVisible()
     expect(card.getByText('Short fragments were excluded.')).toBeVisible()
@@ -582,10 +591,18 @@ describe('pitch visualisations', () => {
       .toEqual([[0, 5, 10], [20, 25]])
     expect(centroidSegments([0, 1, 2].map(at))).toHaveLength(1)
   })
-  it('states how maximum speed was measured', () => {
-    expect(speedBasis(0.2)).toBe('Fastest movement window of at least 0.2 s, not an instantaneous peak.')
-    expect(speedBasis(0)).toBe('Fastest interval between consecutive observations.')
+  it('states how the raw maximum and the sustained peak were measured', () => {
+    expect(speedBasis(0.2)).toBe('Fastest single movement window of at least 0.2 s. Raw: one jumpy foot point can inflate it.')
+    expect(speedBasis(0)).toBe('Fastest interval between consecutive observations. Raw: one jumpy foot point can inflate it.')
     expect(speedBasis(undefined)).toBeUndefined()
+    expect(peakBasis(1)).toBe('Highest mean speed over at least 1 s of continuous measured movement.')
+    expect(peakBasis(null)).toBe('Not calculated for this saved result. Regenerate track analytics to calculate it.')
+  })
+  it('never presents an undecidable sprint as a measured zero', () => {
+    expect(sprintText({ valid_interval_count: 0, sprint_count: 0, sprint_eligible: false })).toBe('Unavailable')
+    expect(sprintText({ valid_interval_count: 4, sprint_count: 0, sprint_eligible: false })).toBe('Insufficient coverage')
+    expect(sprintText({ valid_interval_count: 40, sprint_count: 0, sprint_eligible: true })).toBe('0')
+    expect(sprintText({ valid_interval_count: 40, sprint_count: 2 })).toBe('2')
   })
   it('draws each team centroid path for the loaded series window on the match pitch', async () => {
     renderPage(); await openTab('Team Tactics')

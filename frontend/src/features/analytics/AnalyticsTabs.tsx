@@ -3,7 +3,7 @@ import { Activity, Flame, LayoutDashboard, Network, Tags } from 'lucide-react'
 
 const ANALYTICS_TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { key: 'players', label: 'Players', icon: Activity },
+  { key: 'players', label: 'Tracks', icon: Activity },
   { key: 'tactics', label: 'Team Tactics', icon: Network },
   { key: 'heatmap', label: 'Heatmap', icon: Flame },
   { key: 'assignments', label: 'Team Assignments', icon: Tags },

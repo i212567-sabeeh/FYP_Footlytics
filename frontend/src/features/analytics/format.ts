@@ -12,10 +12,22 @@ export function duration(seconds: number | null | undefined): string {
 export function movement(value: number, row: { valid_interval_count: number }): number | null {
   return row.valid_interval_count > 0 ? value : null
 }
-/** How the saved result measured maximum speed; nothing for results without the field. */
+/** How the saved result measured its raw maximum; nothing for results without the field. */
 export function speedBasis(window: number | undefined): string | undefined {
   if (window === undefined || !Number.isFinite(window)) return undefined
   return window > 0
-    ? `Fastest movement window of at least ${window} s, not an instantaneous peak.`
-    : 'Fastest interval between consecutive observations.'
+    ? `Fastest single movement window of at least ${window} s. Raw: one jumpy foot point can inflate it.`
+    : 'Fastest interval between consecutive observations. Raw: one jumpy foot point can inflate it.'
+}
+/** How the sustained peak was measured, or why it is missing. */
+export function peakBasis(window: number | null | undefined): string {
+  return window
+    ? `Highest mean speed over at least ${window} s of continuous measured movement.`
+    : 'Not calculated for this saved result. Regenerate track analytics to calculate it.'
+}
+/** Sprint count text that never presents an undecidable track as zero sprints. */
+export function sprintText(row: { valid_interval_count: number; sprint_count: number; sprint_eligible?: boolean | null }): string {
+  if (!row.valid_interval_count) return 'Unavailable'
+  if (row.sprint_eligible === false) return 'Insufficient coverage'
+  return String(row.sprint_count)
 }

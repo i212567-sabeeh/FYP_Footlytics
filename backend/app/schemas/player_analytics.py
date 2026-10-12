@@ -33,6 +33,17 @@ class TrackAnalytics(ReadModel):
     sprint_count: Count
     sprint_distance_metres: Nonnegative
     sprint_duration_seconds: Nonnegative
+    # Appended in sustained_window_mean_v1; None in results saved before it.
+    # max_speed_* above is the fastest single movement window (raw, noise
+    # sensitive); peak_speed_* is the highest mean speed over a continuous span
+    # of at least the saved peak-speed window. None: no run was that long.
+    peak_speed_mps: Nonnegative | None = None
+    peak_speed_kmh: Nonnegative | None = None
+    # Longest continuous measured run (consecutive valid windows) in seconds.
+    longest_continuous_seconds: Nonnegative | None = None
+    # False: no continuous run long enough to decide whether a sprint occurred,
+    # so sprint_count is not a measured zero.
+    sprint_eligible: bool | None = None
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
@@ -88,8 +99,22 @@ class TrackAnalytics(ReadModel):
             self.sprint_duration_seconds > self.active_duration_seconds + 1e-9
             or self.sprint_distance_metres > self.total_distance_metres + 1e-9
             or bool(self.sprint_count) != bool(self.sprint_duration_seconds)
+            or (self.sprint_eligible is False and self.sprint_count)
         ):
             raise ValueError("Inconsistent sprint metrics")
+        if (self.peak_speed_mps is None) != (self.peak_speed_kmh is None) or (
+            self.peak_speed_mps is not None
+            and (
+                not math.isclose(self.peak_speed_kmh, self.peak_speed_mps * 3.6)
+                or self.max_speed_mps is None
+                or self.peak_speed_mps > self.max_speed_mps + 1e-9
+            )
+        ):
+            raise ValueError("Inconsistent peak speed")
+        if self.longest_continuous_seconds is not None and (
+            self.longest_continuous_seconds > self.active_duration_seconds + 1e-9
+        ):
+            raise ValueError("Inconsistent continuous observation")
         return self
 
 
@@ -167,11 +192,24 @@ class AnalyticsSummary(ReadModel):
         "interval_start_time_weighted"
     )
     artifact_format: Literal["csv_bundle"] = "csv_bundle"
+    # Results saved before sustained peaks have no peak speed and used the
+    # consecutive-window sprint rule (any sub-threshold window ended a sprint).
+    peak_speed_window_seconds: (
+        Annotated[float, Field(gt=0, le=10, allow_inf_nan=False)] | None
+    ) = None
+    sprint_method: Literal["consecutive_windows_v1", "sustained_window_mean_v1"] = (
+        "consecutive_windows_v1"
+    )
+    sprint_eligible_tracks: Count | None = None
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
         if (
             self.source_rows != self.usable_rows + self.rejected_rows
+            or (
+                self.sprint_eligible_tracks is not None
+                and self.sprint_eligible_tracks > self.unique_tracks
+            )
             or self.unique_tracks > self.source_rows
             or self.valid_intervals > self.usable_rows
             or self.sprint_events > self.valid_intervals
@@ -189,6 +227,41 @@ class ObservationCoverage(ReadModel):
         Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] | None
     ) = None
     coverage_warning: str | None = None
+
+
+class TrackCoverageSummary(ReadModel):
+    """How much of the video the current CV tracks actually observe.
+
+    Track IDs are tracked segments, not footballers: many short tracks mean each
+    describes a fragment of someone's appearance. Durations are measured
+    movement time (active duration), not first-to-last extents.
+    """
+
+    match_id: int
+    video_id: int
+    job_id: int
+    video_duration_seconds: Positive | None
+    track_count: Count
+    measured_track_count: Count
+    total_observed_seconds: Nonnegative
+    # total observed time / video duration: average simultaneously measured tracks.
+    mean_simultaneous_tracks: Nonnegative | None
+    median_observed_seconds: Nonnegative | None
+    p90_observed_seconds: Nonnegative | None
+    longest_observed_seconds: Nonnegative | None
+    short_fragment_seconds: Positive
+    short_fragment_count: Count
+    short_fragment_percent: (
+        Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] | None
+    )
+    # None for results saved before sustained peaks.
+    sprint_eligible_tracks: Count | None
+    speed_window_seconds: Annotated[float, Field(ge=0, le=2, allow_inf_nan=False)]
+    peak_speed_window_seconds: Positive | None
+    sprint_speed_threshold_mps: Positive
+    sprint_min_duration_seconds: Positive
+    sprint_method: Literal["consecutive_windows_v1", "sustained_window_mean_v1"]
+    warning: str
 
 
 class TrackAnalyticsRead(TrackAnalytics, ObservationCoverage):

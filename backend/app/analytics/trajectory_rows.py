@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.cv.player_position import inside_pitch
+from app.cv.player_position import boundary_status
 from app.schemas.trajectories import TrajectorySummary
 from app.services.trajectory_artifacts import COLUMNS
 
@@ -35,7 +35,8 @@ def read_trajectories(
     counts: Counter[str] = Counter()
     previous_key = None
     last_track = last_segment = 0
-    tracks = segments = count = 0
+    tracks = segments = count = near = 0
+    tolerance = summary.boundary_tolerance_metres
     first_frame = last_frame = None
     try:
         with path.open(newline="", encoding="utf-8") as stream:
@@ -78,6 +79,10 @@ def read_trajectories(
                     raise ValueError("Invalid usability metadata")
                 status = row["status"]
                 counts[status] += 1
+                if row["inside_pitch"] not in ("true", "false"):
+                    raise ValueError("Invalid pitch-boundary flag")
+                # Strictly outside the lines but within the saved tolerance band.
+                near += row["inside_pitch"] == "false" and status != "outside_pitch"
                 if row["usable"] == "false":
                     if (
                         status
@@ -94,13 +99,17 @@ def read_trajectories(
                 if (
                     status not in ("accepted", "smoothed", "segment_start")
                     or timestamp < 0
-                    or row["inside_pitch"] != "true"
+                    or (row["inside_pitch"] != "true" and not tolerance)
                     or not 0 < segment < 2**63
                     or segment < last_segment
                     or not all(math.isfinite(value) for value in clean)
-                    or not inside_pitch(
-                        *clean, summary.pitch_length_metres, summary.pitch_width_metres
+                    or boundary_status(
+                        *clean,
+                        summary.pitch_length_metres,
+                        summary.pitch_width_metres,
+                        tolerance,
                     )
+                    == "outside"
                 ):
                     raise ValueError("Invalid usable cleaned position")
                 if segment != last_segment:
@@ -115,6 +124,7 @@ def read_trajectories(
             != summary.usable_rows
             or counts["smoothed"] != summary.smoothed_rows
             or counts["outside_pitch"] != summary.outside_pitch_rows
+            or near != summary.near_boundary_rows
             or counts["jump_outlier"] != summary.jump_outlier_rows
             or counts["invalid_temporal"] != summary.invalid_temporal_rows
             or (first_frame, last_frame) != (summary.first_frame, summary.last_frame)

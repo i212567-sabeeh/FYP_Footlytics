@@ -68,6 +68,28 @@ def inside_pitch(
     )
 
 
+def boundary_status(
+    pitch_x: float,
+    pitch_y: float,
+    length_metres: float,
+    width_metres: float,
+    tolerance_metres: float,
+) -> str:
+    """'inside' the lines, 'near_boundary' (outside but within the tolerance band)
+    or 'outside'. Classification only: positions are never moved or clamped."""
+    if inside_pitch(pitch_x, pitch_y, length_metres, width_metres):
+        return "inside"
+    if not math.isfinite(tolerance_metres) or tolerance_metres < 0:
+        raise ValueError("The boundary tolerance must be finite and non-negative")
+    band = tolerance_metres + PITCH_TOLERANCE_METRES
+    if (
+        -band <= pitch_x <= length_metres + band
+        and -band <= pitch_y <= width_metres + band
+    ):
+        return "near_boundary"
+    return "outside"
+
+
 def map_ground_points(
     points: Sequence[tuple[float, float]],
     matrix: ArrayLike,

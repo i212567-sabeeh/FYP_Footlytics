@@ -16,10 +16,12 @@ from app.models.media import ProcessingJob
 from app.models.user import User
 from app.reports.builder import team_label
 from app.reports.data import read_players
+from app.schemas.player_analytics import TrackAnalytics
 from app.schemas.reports import ReportStatus, ReportSummary
 from app.schemas.team_analytics import TeamTacticalSummary
 from app.services import team_analytics_service
 from app.services.domain_common import DomainError
+from app.services.player_analytics_service import observation_coverage
 from app.services.report_inputs import capture_inputs, reader_match
 from app.services.storage_service import StorageService
 from app.services.tracking_inputs import file_version
@@ -31,12 +33,27 @@ PLAYER_COLUMNS = [
     "active_duration_seconds",
     "average_speed_mps",
     "average_speed_kmh",
+    # Fastest single movement window (raw; sensitive to one-sample jumps).
     "max_speed_mps",
     "max_speed_kmh",
+    # Blank when sprint_detection is insufficient_observation_coverage.
     "sprint_count",
     "sprint_distance_metres",
     "sprint_duration_seconds",
+    # Appended columns; earlier columns keep their order for existing consumers.
+    "peak_speed_mps",
+    "peak_speed_kmh",
+    "sprint_detection",
+    "longest_continuous_seconds",
+    "usable_observation_count",
+    "video_duration_seconds",
+    "observed_coverage_percent",
 ]
+SPRINT_DETECTION = {
+    True: "measured",
+    False: "insufficient_observation_coverage",
+    None: "earlier_rule",
+}
 TEAM_COLUMNS = list(TeamTacticalSummary.model_fields)
 
 
@@ -128,6 +145,27 @@ def csv_cell(value: str | int | float | None) -> str | int | float:
     return value
 
 
+def player_csv_row(
+    row: TrackAnalytics,
+    assignments: dict[int, str] | None,
+    video_duration_seconds: float | None,
+) -> list:
+    values = row.model_dump()
+    values["effective_team"] = (
+        team_label(assignments, row.track_id) if assignments is not None else None
+    )
+    values["sprint_detection"] = SPRINT_DETECTION[row.sprint_eligible]
+    if row.sprint_eligible is False:
+        # Too little continuous observation to decide: not a measured zero.
+        values["sprint_count"] = None
+        values["sprint_distance_metres"] = None
+        values["sprint_duration_seconds"] = None
+    coverage = observation_coverage(row.active_duration_seconds, video_duration_seconds)
+    values["video_duration_seconds"] = coverage["video_duration_seconds"]
+    values["observed_coverage_percent"] = coverage["observed_coverage_percent"]
+    return [csv_cell(values[name]) for name in PLAYER_COLUMNS]
+
+
 def export_csv(
     session: Session, user: User, match_id: int, settings: Settings, family: str
 ) -> str:
@@ -143,14 +181,9 @@ def export_csv(
                 "Generate current analytics before exporting.",
             )
         writer.writerow(PLAYER_COLUMNS)
+        video = inputs.players.video_duration_seconds if inputs.players else None
         for row in rows:
-            values = row.model_dump()
-            values["effective_team"] = (
-                team_label(inputs.assignments, row.track_id)
-                if inputs.assignments is not None
-                else None
-            )
-            writer.writerow([csv_cell(values[name]) for name in PLAYER_COLUMNS])
+            writer.writerow(player_csv_row(row, inputs.assignments, video))
     elif family == "teams":
         if inputs.tactics is None:
             raise DomainError(

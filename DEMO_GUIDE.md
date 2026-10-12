@@ -54,7 +54,10 @@ npm.cmd run dev
 ```
 
 Verify `http://127.0.0.1:8000/api/health`, `/docs`, and the frontend at
-`http://127.0.0.1:5173`. Use the existing administrator at `/login`. If one is
+`http://127.0.0.1:5173`. `http://127.0.0.1:8000/api/health/ready` should report
+`"status": "ready"` with at least one worker; if it reports no worker, start the
+worker before queuing jobs (the pipeline also warns about stuck jobs and offers a
+cancel action). Use the existing administrator at `/login`. If one is
 needed, the activated Ubuntu command is:
 
 ```bash
@@ -78,7 +81,7 @@ Pending/rejected requests cannot sign in; approval notifications are manual.
 | 2–3 min | On Match details, walk through the **Processing pipeline** card: each stage's state comes from the current video's jobs and saved results, and the next step only appears when its inputs are current. Show video metadata, **Video Prepared ✓** and Processing History. Open **Pitch calibration**: the step guide, numbered frame/pitch landmark pairs, X/Y orientation, reprojection error and homography matrix; discuss the fixed-camera assumption. |
 | 3–4 min | Open Detection & Tracking Review. Step through processed frames with the buttons, scrubber or ←/→ keys; compare YOLO confidence boxes with ByteTrack IDs and use **Full resolution** for distant players. Show asynchronous job progress/history. |
 | 4–5 min | Review classification mode and Team A/Team B/Unknown labels. Open Set Team Colors for real crop examples or demonstrate a manual correction. Explain that tactics/reports then require matching effective assignments; avoid editing the prepared match unless ready to recompute. |
-| 5–7 min | Open Match Analytics: Overview (KPIs and result availability), Players (metrics table → track details → heatmap), Team Tactics (data basis, team comparison, centroid paths, time series). Explain units, observed coverage and null/unavailable values. |
+| 5–7 min | Open Match Analytics: Overview (KPIs and result availability), Tracks (one row per CV track, not per player: coverage banner → metrics table → track details → heatmap), Team Tactics (data basis, team comparison, centroid paths, time series). Explain units, observed coverage and null/unavailable values. |
 | 7–8 min | In Reports / Exports, show the current PDF summary, download it, then download player and team CSVs. Reports consume saved results and preserve historical artifacts. |
 | 8–10 min | Show the separate Phase 15 SoccerNet summary and its limitations; demonstrate logout or a read-only role. |
 
@@ -98,8 +101,11 @@ maps that point to each match's pitch dimensions in metres. Cleaning flags inval
 positions and implausible continuity while retaining raw evidence. Physical
 metrics use usable cleaned movement windows of at least 0.2 s, because a single
 25 FPS step is mostly bounding-box jitter (per-frame measurement added 21% to
-distance and doubled maximum speeds on the real clip); maximum speed is therefore
-a 0.2 s average, not an instantaneous peak. Tactical metrics summarize visible assigned
+distance and doubled maximum speeds on the real clip). Peak speed is the highest
+mean over a continuous 1 s span, so one jittery 0.2 s window cannot set it. On the
+five-minute clip the single-window maximum reached 11.49 m/s, but the 1 s peak
+reached 7.68 m/s. A track without a continuous 1 s run has no peak, and its sprint
+count reads **Insufficient coverage**, not zero. Tactical metrics summarize visible assigned
 team geometry. Unknown assignments and unavailable data remain explicit. Normal
 reports do not contain invented match narratives or hidden ground-truth metrics.
 

@@ -78,7 +78,10 @@ def current_trajectories(
             or data.coordinate_attempt != source.job.attempt
             or data.source_rows != source.summary.valid_mapped_rows
             or data.unique_tracks != source.summary.unique_tracks
-            or data.outside_pitch_rows != source.summary.outside_pitch_rows
+            # Rows the coordinate stage flagged outside are either still outside
+            # or within the saved near-boundary tolerance.
+            or data.outside_pitch_rows + data.near_boundary_rows
+            != source.summary.outside_pitch_rows
             or (data.first_frame, data.last_frame)
             != (source.summary.first_frame, source.summary.last_frame)
             or data.pitch_length_metres != match.pitch_length_metres

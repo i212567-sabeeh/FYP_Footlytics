@@ -41,6 +41,8 @@ appendonly.aof*
 storage/**
 !storage/**/
 !storage/**/.gitkeep
+# Local pre-run backups copy the placeholders too; none of it belongs in git.
+storage/.backups/
 # Includes third-party SoccerNet clips, annotations and derived evaluation inputs.
 data/**
 !data/**/

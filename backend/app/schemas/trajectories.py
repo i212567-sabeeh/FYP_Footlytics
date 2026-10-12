@@ -34,6 +34,10 @@ class TrajectorySummary(ReadModel):
     )
     coordinate_unit: Literal["metres"] = "metres"
     artifact_format: Literal["csv"] = "csv"
+    # Rows outside the lines but within the tolerance band, kept with their raw
+    # coordinates. Results saved before this field used a zero tolerance.
+    boundary_tolerance_metres: float = Field(default=0, ge=0, le=5, allow_inf_nan=False)
+    near_boundary_rows: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def validate_summary(self) -> Self:
@@ -43,6 +47,8 @@ class TrajectorySummary(ReadModel):
             != self.outside_pitch_rows
             + self.jump_outlier_rows
             + self.invalid_temporal_rows
+            or self.near_boundary_rows + self.outside_pitch_rows > self.source_rows
+            or (self.near_boundary_rows and not self.boundary_tolerance_metres)
             or self.smoothed_rows > self.usable_rows
             or self.segments > self.usable_rows
             or bool(self.segments) != bool(self.usable_rows)

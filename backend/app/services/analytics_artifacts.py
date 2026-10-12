@@ -23,6 +23,21 @@ MODELS = {
     "sprints": SprintEvent,
     "heatmaps": HeatmapCell,
 }
+# Bundles saved before sustained peaks lack these trailing players.csv columns;
+# they stay readable, with the missing values unavailable (None).
+SUSTAINED_PEAK_FIELDS = (
+    "peak_speed_mps",
+    "peak_speed_kmh",
+    "longest_continuous_seconds",
+    "sprint_eligible",
+)
+
+
+def accepted_columns(name: str, models: dict = MODELS) -> set[tuple[str, ...]]:
+    current = tuple(models[name].model_fields)
+    if name == "players" and models[name] is TrackAnalytics:
+        return {current, tuple(f for f in current if f not in SUSTAINED_PEAK_FIELDS)}
+    return {current}
 
 
 class AnalyticsArtifacts:
@@ -113,7 +128,7 @@ class AnalyticsArtifacts:
 def read_rows(path: Path, name: str, models: dict = MODELS):
     with path.open(newline="", encoding="utf-8") as stream:
         reader = csv.DictReader(stream)
-        if tuple(reader.fieldnames or ()) != tuple(models[name].model_fields):
+        if tuple(reader.fieldnames or ()) not in accepted_columns(name, models):
             raise ValueError("Invalid analytics columns")
         for row in reader:
             if None in row or any(value is None for value in row.values()):

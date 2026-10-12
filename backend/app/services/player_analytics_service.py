@@ -21,9 +21,10 @@ from app.schemas.player_analytics import (
     AnalyticsSummary,
     TrackAnalytics,
     TrackAnalyticsRead,
+    TrackCoverageSummary,
     TrackHeatmapRead,
 )
-from app.services.analytics_artifacts import MODELS, read_rows
+from app.services.analytics_artifacts import MODELS, accepted_columns, read_rows
 from app.services.domain_common import DomainError
 from app.services.match_service import get_match
 from app.services.result_inputs import SUCCESS
@@ -32,6 +33,10 @@ from app.services.tracking_inputs import file_version
 from app.services.trajectory_service import current_trajectories
 
 UNAVAILABLE = "The player analytics bundle or summary is invalid or unavailable."
+# Presentation thresholds (not validity scores): a track observed for less than
+# this, or for under LOW_COVERAGE_PERCENT of the video, is flagged as a fragment.
+SHORT_FRAGMENT_SECONDS = 15.0
+LOW_COVERAGE_PERCENT = 20.0
 
 
 @dataclass(frozen=True)
@@ -103,14 +108,13 @@ def _current(
             raise ValueError("Incomplete artifact manifest")
         storage = StorageService(settings)
         paths = {}
-        for name, model in MODELS.items():
+        for name in MODELS:
             path = storage.resolve(f"{relative}/{name}.csv")
             if file_version(path) != versions[name]:
                 raise ValueError("Changed analytics artifact")
             with path.open(newline="", encoding="utf-8") as stream:
-                if tuple(next(csv.reader([stream.readline(4096)]), ())) != tuple(
-                    model.model_fields
-                ):
+                header = tuple(next(csv.reader([stream.readline(4096)]), ()))
+                if header not in accepted_columns(name):
                     raise ValueError("Invalid analytics columns")
             paths[name] = path
     except (OSError, ValueError, TypeError, KeyError, csv.Error, DomainError):
@@ -145,20 +149,23 @@ def observation_coverage(observed: float, video_duration: float | None) -> dict:
         else None
     )
     if observed <= 0:
-        warning = "No usable observed intervals."
+        warning = (
+            "No usable observed intervals; this CV track has no measured movement."
+        )
     elif percent is None:
         warning = (
             "Coverage is unavailable; the video duration is missing or inconsistent."
         )
-    elif observed < 15:
-        warning = (
-            "Short track fragment (under 15 seconds); "
-            "this is not complete player positioning."
+    elif observed < SHORT_FRAGMENT_SECONDS or percent < LOW_COVERAGE_PERCENT:
+        kind = (
+            "Short track fragment"
+            if observed < SHORT_FRAGMENT_SECONDS
+            else "Low coverage"
         )
-    elif percent < 20:
         warning = (
-            "Low coverage (under 20% of this video); "
-            "this is not complete player positioning."
+            f"{kind}: track-level estimate. This CV track represents {observed:.1f} s "
+            f"of a {duration:.0f} s video ({percent:.1f}%) and may be only one "
+            "fragment of a player's appearance."
         )
     else:
         warning = None
@@ -258,3 +265,68 @@ def get_heatmap(
         ),
         cells=cells,
     )
+
+
+def summarize_coverage(
+    rows: list[TrackAnalytics], source: AnalyticsSource
+) -> TrackCoverageSummary:
+    """Coverage statistics of the current tracks; shared by the API and the PDF."""
+    durations = sorted(row.active_duration_seconds for row in rows)
+    count = len(durations)
+    total = sum(durations)
+    video = observation_coverage(total, source.video_duration_seconds)[
+        "video_duration_seconds"
+    ]
+    short = sum(value < SHORT_FRAGMENT_SECONDS for value in durations)
+    summary = source.summary
+    median = None
+    if count:
+        middle = count // 2
+        median = (
+            durations[middle]
+            if count % 2
+            else (durations[middle - 1] + durations[middle]) / 2
+        )
+    mean_tracks = total / video if video else None
+    if not count:
+        warning = "No CV tracks were analyzed in this result."
+    else:
+        warning = (
+            f"Track IDs are CV track fragments, not footballers. {count} tracks were "
+            f"measured; the median track was observed for {median:.1f} s"
+            + (f" of a {video:.0f} s video" if video else "")
+            + f", and {short} of {count} ({100 * short / count:.0f}%) are shorter "
+            f"than {SHORT_FRAGMENT_SECONDS:.0f} s. Per-track values are "
+            "track-level estimates, not complete player performances."
+        )
+    return TrackCoverageSummary(
+        **{k: v for k, v in source.identity.items() if k != "trajectory_job_id"},
+        video_duration_seconds=video,
+        track_count=count,
+        measured_track_count=sum(row.valid_interval_count > 0 for row in rows),
+        total_observed_seconds=total,
+        mean_simultaneous_tracks=mean_tracks,
+        median_observed_seconds=median,
+        p90_observed_seconds=durations[max(0, math.ceil(0.9 * count) - 1)]
+        if count
+        else None,
+        longest_observed_seconds=durations[-1] if count else None,
+        short_fragment_seconds=SHORT_FRAGMENT_SECONDS,
+        short_fragment_count=short,
+        short_fragment_percent=100 * short / count if count else None,
+        sprint_eligible_tracks=summary.sprint_eligible_tracks,
+        speed_window_seconds=summary.speed_window_seconds,
+        peak_speed_window_seconds=summary.peak_speed_window_seconds,
+        sprint_speed_threshold_mps=summary.sprint_speed_threshold_mps,
+        sprint_min_duration_seconds=summary.sprint_min_duration_seconds,
+        sprint_method=summary.sprint_method,
+        warning=warning,
+    )
+
+
+def coverage_summary(
+    session: Session, user: User, match_id: int, settings: Settings
+) -> TrackCoverageSummary:
+    source = _current(session, user, match_id, settings)
+    with closing(_rows(source, "players")) as rows:
+        return summarize_coverage(list(rows), source)

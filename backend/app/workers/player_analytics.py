@@ -152,6 +152,8 @@ def _analyze(session: Session, job_id: int, attempt: int, settings: Settings) ->
             method="minimum_time_windows_v2"
             if settings.player_speed_window_seconds
             else "consecutive_clean_intervals_v1",
+            peak_speed_window_seconds=settings.player_peak_speed_window_seconds,
+            sprint_method="sustained_window_mean_v1",
         )
         _running(session, job_id, attempt, current_stage="saving_analytics")
         session.execute(

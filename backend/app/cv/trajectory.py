@@ -3,6 +3,10 @@
 One isolated spike is rejected only when both neighboring steps are impossible
 but the neighbors agree with each other. Ambiguous/persistent jumps split the
 track. Rejected rows are retained, and never contribute to smoothing.
+
+Positions just outside the lines (within PITCH_BOUNDARY_TOLERANCE_METRES) stay
+usable and are flagged ``near_boundary`` with their raw coordinates; only rows
+beyond the band are rejected as outside the pitch.
 """
 
 import math
@@ -13,7 +17,7 @@ from statistics import median
 
 from app.core.config import Settings
 from app.cv.coordinate_rows import CoordinateObservation
-from app.cv.player_position import inside_pitch
+from app.cv.player_position import boundary_status
 
 
 @dataclass(frozen=True)
@@ -22,6 +26,8 @@ class TrajectoryObservation:
     segment_id: int | None = None
     clean: tuple[float, float] | None = None
     status: str = "accepted"
+    # Raw position outside the lines but within the tolerance band.
+    near_boundary: bool = False
 
     @property
     def usable(self) -> bool:
@@ -40,25 +46,41 @@ def _plausible(
     )
 
 
-def _temporal(rows: Iterator[CoordinateObservation]) -> Iterator[TrajectoryObservation]:
+def _temporal(
+    rows: Iterator[CoordinateObservation],
+    settings: Settings,
+    length: float,
+    width: float,
+) -> Iterator[TrajectoryObservation]:
     last_time, last_frame = -1.0, -1
     for row in rows:
+        near = not row.inside_pitch and (
+            boundary_status(
+                *row.pitch, length, width, settings.pitch_boundary_tolerance_metres
+            )
+            == "near_boundary"
+        )
+        on_pitch = row.inside_pitch or near
         if row.timestamp < 0 or row.timestamp <= last_time or row.frame <= last_frame:
             yield TrajectoryObservation(
-                row, status="invalid_temporal" if row.inside_pitch else "outside_pitch"
+                row,
+                status="invalid_temporal" if on_pitch else "outside_pitch",
+                near_boundary=near,
             )
             continue
         last_time, last_frame = row.timestamp, row.frame
         yield TrajectoryObservation(
-            row, status="accepted" if row.inside_pitch else "outside_pitch"
+            row, status="accepted" if on_pitch else "outside_pitch", near_boundary=near
         )
 
 
 def _segments(
     rows: Iterator[CoordinateObservation],
     settings: Settings,
+    length: float,
+    width: float,
 ) -> Iterator[TrajectoryObservation]:
-    prepared = _temporal(rows)
+    prepared = _temporal(rows, settings, length, width)
     current = next(prepared, None)
     previous = None
     segment = 0
@@ -132,7 +154,8 @@ def _smooth(
         return center
     scale = min(1.0, settings.trajectory_smoothing_max_shift_metres / shift)
     clean = tuple(center.raw.pitch[a] + scale * delta[a] for a in (0, 1))
-    if not inside_pitch(*clean, length, width):
+    tolerance = settings.pitch_boundary_tolerance_metres
+    if boundary_status(*clean, length, width, tolerance) == "outside":
         return center  # Never clamp to a boundary.
     candidate = replace(center.raw, pitch=clean)
     next_raw = window[len(window) // 2 + 1].raw
@@ -164,7 +187,7 @@ def clean_track(
     buffer: deque[TrajectoryObservation] = deque()
     started = False
     previous = None
-    for point in _segments(rows, settings):
+    for point in _segments(rows, settings, length, width):
         if not point.usable or (buffer and point.segment_id != buffer[-1].segment_id):
             yield from list(buffer)[radius if started else 0 :]
             buffer.clear()

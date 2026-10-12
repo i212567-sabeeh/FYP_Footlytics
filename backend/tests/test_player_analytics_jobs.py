@@ -267,6 +267,40 @@ def test_worker_persists_bundle_progress_pagination_and_private_api(
     assert before == {p.name: p.read_bytes() for p in path.iterdir()}
 
 
+def test_coverage_summary_and_sustained_fields_are_published(
+    client, trajectories, engine, coach_headers, queue
+):
+    job = enqueue(client, trajectories.match_id, coach_headers)
+    worker.analyze_players(job["id"], 0)
+    stored = test_jobs.persisted_job(engine, job["id"])
+    assert stored.analytics_summary["sprint_method"] == "sustained_window_mean_v1"
+    assert stored.analytics_summary["peak_speed_window_seconds"] == 1.0
+    assert stored.analytics_summary["sprint_eligible_tracks"] == 0
+    response = result(client, trajectories.match_id, coach_headers, "/summary")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["track_count"], body["measured_track_count"]) == (2, 1)
+    assert body["total_observed_seconds"] == pytest.approx(0.3)
+    assert body["median_observed_seconds"] == pytest.approx(0.15)
+    assert body["longest_observed_seconds"] == pytest.approx(0.3)
+    assert body["short_fragment_count"] == 2 and body["short_fragment_percent"] == 100
+    assert body["mean_simultaneous_tracks"] == pytest.approx(
+        0.3 / body["video_duration_seconds"]
+    )
+    assert body["sprint_eligible_tracks"] == 0
+    assert body["sprint_method"] == "sustained_window_mean_v1"
+    assert "not footballers" in body["warning"] and "2 of 2" in body["warning"]
+    rows = result(client, trajectories.match_id, coach_headers).json()["items"]
+    assert [(r["sprint_eligible"], r["peak_speed_mps"]) for r in rows] == [
+        (False, None),
+        (False, None),
+    ]
+    assert rows[1]["longest_continuous_seconds"] == pytest.approx(0.3)
+    assert "track-level estimate" in rows[1]["coverage_warning"]
+    assert "No usable observed intervals" in rows[0]["coverage_warning"]
+    assert result(client, trajectories.match_id, {}, "/summary").status_code == 401
+
+
 @pytest.mark.parametrize("coordinates", ["empty", "outside", "inside"], indirect=True)
 def test_empty_all_rejected_and_stationary_inputs(
     client, trajectories, settings, engine, coach_headers, queue, coordinates

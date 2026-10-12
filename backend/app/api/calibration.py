@@ -5,7 +5,6 @@ from fastapi import APIRouter, Query, Request, Response
 from app.auth.club_access import MatchEditor
 from app.auth.dependencies import CurrentUser
 from app.database.dependencies import DatabaseSession
-from app.models.calibration import PitchCalibration
 from app.schemas.calibration import CalibrationWrite, PitchCalibrationRead
 from app.schemas.football import Identifier
 from app.services import calibration_service
@@ -53,8 +52,10 @@ def calibration_frame(
 @router.get("/{match_id}/calibration", response_model=PitchCalibrationRead | None)
 def calibration_information(
     match_id: Identifier, session: DatabaseSession, user: CurrentUser
-) -> PitchCalibration | None:
-    return calibration_service.get_calibration(session, user, match_id)
+) -> PitchCalibrationRead | None:
+    return calibration_service.describe_calibration(
+        calibration_service.get_calibration(session, user, match_id)
+    )
 
 
 @router.post(
@@ -66,9 +67,11 @@ def create_calibration(
     data: CalibrationWrite,
     session: DatabaseSession,
     user: MatchEditor,
-) -> PitchCalibration:
-    return calibration_service.save_calibration(
-        session, user, match_id, data, request.app.state.settings, replace=False
+) -> PitchCalibrationRead | None:
+    return calibration_service.describe_calibration(
+        calibration_service.save_calibration(
+            session, user, match_id, data, request.app.state.settings, replace=False
+        )
     )
 
 
@@ -79,7 +82,9 @@ def update_calibration(
     data: CalibrationWrite,
     session: DatabaseSession,
     user: MatchEditor,
-) -> PitchCalibration:
-    return calibration_service.save_calibration(
-        session, user, match_id, data, request.app.state.settings, replace=True
+) -> PitchCalibrationRead | None:
+    return calibration_service.describe_calibration(
+        calibration_service.save_calibration(
+            session, user, match_id, data, request.app.state.settings, replace=True
+        )
     )

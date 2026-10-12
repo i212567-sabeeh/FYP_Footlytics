@@ -8,11 +8,29 @@ from app.auth.dependencies import require_roles
 from app.database.dependencies import DatabaseSession
 from app.models.user import User
 from app.schemas.football import Identifier, Page
-from app.schemas.player_analytics import TrackAnalyticsRead, TrackHeatmapRead
+from app.schemas.player_analytics import (
+    TrackAnalyticsRead,
+    TrackCoverageSummary,
+    TrackHeatmapRead,
+)
 from app.services import player_analytics_service as service
 
 router = APIRouter(tags=["player analytics"])
 AnalyticsReader = Annotated[User, Depends(require_roles(*STAFF_ROLES))]
+
+
+# Declared before /{track_id} so "summary" is never parsed as a Track ID.
+@router.get(
+    "/matches/{match_id}/player-analytics/summary",
+    response_model=TrackCoverageSummary,
+)
+def coverage_summary(
+    match_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: AnalyticsReader,
+):
+    return service.coverage_summary(session, user, match_id, request.app.state.settings)
 
 
 @router.get(

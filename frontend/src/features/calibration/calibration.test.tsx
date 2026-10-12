@@ -26,7 +26,11 @@ const calibration: PitchCalibration = { id: 3, match_id: 1, video_id: 2, source_
   image_points: [{ x: 192, y: 108 }, { x: 1728, y: 108 }, { x: 1728, y: 972 }, { x: 192, y: 972 }],
   pitch_points: [{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 36 }, { x: 0, y: 36 }],
   homography_matrix: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], reprojection_error: 0.347,
-  created_by_user_id: 1, created_at: date, updated_at: date }
+  created_by_user_id: 1, created_at: date, updated_at: date,
+  quality: { fit_point_count: 4, fit_residual_metres: 0.347, fit_residual_basis: 'exact_four_point_fit', validation_method: 'none',
+    validation_point_count: 0, validation_mean_error_metres: null, validation_max_error_metres: null,
+    note: 'Four landmarks define the homography exactly, so the fit residual is about 0 m by construction.' } }
+const fitResidual = (count: number) => screen.getByText(`Fit residual (${count} selected landmarks)`).nextElementSibling
 const fetchMock = vi.fn<typeof fetch>()
 const createObjectURL = vi.fn<(blob: Blob) => string>()
 const revokeObjectURL = vi.fn<(url: string) => void>()
@@ -175,7 +179,7 @@ describe('calibration page', () => {
       image_points: [...calibration.image_points, { x: 960, y: 540 }], pitch_points: [...calibration.pitch_points, { x: 30, y: 18 }] })
     await act(async () => finish(response({ ...calibration, ...body, source_frame_number: 0 }, 201)))
     expect(await screen.findByText('Calibration saved.')).toBeVisible()
-    expect(screen.getByText('Mean reprojection error: 0.35 m')).toBeVisible()
+    expect(fitResidual(5)).toHaveTextContent('0.35 m')
     expect(screen.getByRole('button', { name: 'Update Calibration' })).toBeEnabled()
   })
 
@@ -204,14 +208,33 @@ describe('calibration page', () => {
     expect(screen.getByLabelText('Timestamp (seconds)')).toHaveValue(12.5)
     expect(screen.getByText('Frame 375 at 12.500 s · 1920 × 1080 pixels')).toBeVisible()
     expect(within(screen.getByRole('list', { name: 'Selected landmark pairs' })).getAllByRole('listitem')).toHaveLength(4)
-    expect(screen.getByText('Mean reprojection error: 0.35 m')).toBeVisible()
+    expect(fitResidual(4)).toHaveTextContent('0.35 m')
+    // A four-point residual is never presented as accuracy (no green "quality" claim).
+    expect(screen.getByText('Exact four-point fit: about 0 m by construction, not positional accuracy.')).toBeVisible()
+    expect(screen.getByText('Not independently validated')).toBeVisible()
+    expect(screen.queryByText(/reprojection error/i)).not.toBeInTheDocument()
     expect(writes()).toHaveLength(0)
     choosePair(0.5, 0.5, 0.5, 0.5)
-    expect(screen.getByText(/This error describes the saved calibration/)).toBeVisible()
+    expect(screen.getByText(/These values describe the saved calibration/)).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Update Calibration' }))
     expect(await screen.findByText('Calibration updated.')).toBeVisible()
     expect(writes()[0]?.[1]?.method).toBe('PUT')
-    expect(screen.queryByText(/This error describes the saved calibration/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/These values describe the saved calibration/)).not.toBeInTheDocument()
+  })
+
+  it('shows leave-one-out consistency separately when this calibration has it', async () => {
+    state.calibration = { ...calibration,
+      image_points: [...calibration.image_points, { x: 960, y: 540 }, { x: 500, y: 300 }],
+      pitch_points: [...calibration.pitch_points, { x: 30, y: 18 }, { x: 14, y: 8 }],
+      quality: { fit_point_count: 6, fit_residual_metres: 0.347, fit_residual_basis: 'fit_landmarks', validation_method: 'leave_one_out',
+        validation_point_count: 6, validation_mean_error_metres: 1.234, validation_max_error_metres: 3.4,
+        note: 'Leave-one-out consistency predicts each landmark from a fit without it.' } }
+    renderPage()
+    await readyFrame()
+    expect(fitResidual(6)).toHaveTextContent('0.35 m')
+    expect(screen.getByText('Leave-one-out landmark consistency').nextElementSibling).toHaveTextContent('Mean 1.23 m · max 3.40 m')
+    expect(screen.getByText(/not ground-truth player accuracy/)).toBeVisible()
+    expect(screen.queryByText('Not independently validated')).not.toBeInTheDocument()
   })
 
   it('loads a selected timestamp, clears prior landmarks and revokes the old image URL', async () => {
@@ -251,7 +274,7 @@ describe('calibration page', () => {
     renderPage()
     const { imageControl, pitchControl } = await readyFrame()
     expect(screen.getByText(/Read-only calibration/)).toBeVisible()
-    expect(screen.getByText('Mean reprojection error: 0.35 m')).toBeVisible()
+    expect(fitResidual(4)).toHaveTextContent('0.35 m')
     expect(imageControl).toBeDisabled()
     expect(pitchControl).toBeDisabled()
     expect(screen.queryByRole('button', { name: /Save Calibration|Update Calibration|Reset points|Remove last point|Load Frame/ })).not.toBeInTheDocument()

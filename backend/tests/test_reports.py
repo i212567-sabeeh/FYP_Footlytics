@@ -14,7 +14,7 @@ from app.reports.data import ReportData
 from app.schemas.player_analytics import HeatmapCell, TrackHeatmapRead
 from app.services.domain_common import DomainError
 from app.services.report_artifacts import ReportArtifact, validate_pdf
-from app.services.report_service import csv_cell
+from app.services.report_service import PLAYER_COLUMNS, csv_cell, player_csv_row
 
 
 @pytest.fixture
@@ -89,12 +89,12 @@ def test_unmeasured_movement_is_a_dash_and_speed_window_is_stated(
     build_report(replace(report_data, speed_window_seconds=0.2), path)
     text = "\n".join(page.extract_text() for page in PdfReader(path).pages)
     # Track 2 has no measured movement window: no zero distance or sprint count.
-    # Extracted table cells are one per line, in column order.
+    # Extracted table cells are one per line, in column order; without a video
+    # duration the share of video is unavailable rather than guessed.
     lines = text.splitlines()
     start = lines.index("Track 2")
-    assert lines[start + 1 : start + 9] == [
+    assert lines[start + 1 : start + 8] == [
         "Team B",
-        "—",
         "0:00.0",
         "—",
         "—",
@@ -106,14 +106,118 @@ def test_unmeasured_movement_is_a_dash_and_speed_window_is_stated(
     assert "not an instantaneous peak" in text.replace("\n", " ")
 
 
-def test_many_tracks_paginate_and_repeat_headers(tmp_path, report_data):
+def long_player(track):
+    """A track observed long enough (20 s) to be listed individually."""
+    return player(track).model_copy(
+        update=dict(
+            active_duration_seconds=20,
+            total_distance_metres=100,
+            average_speed_mps=5,
+            average_speed_kmh=18,
+            sprint_count=0,
+            sprint_distance_metres=0,
+            sprint_duration_seconds=0,
+            peak_speed_mps=6,
+            peak_speed_kmh=21.6,
+            longest_continuous_seconds=20,
+            sprint_eligible=True,
+        )
+    )
+
+
+def test_many_tracks_are_bounded_longest_first_and_repeat_headers(
+    tmp_path, report_data
+):
     path = tmp_path / "many.pdf"
-    build_report(replace(report_data, players=[player(i) for i in range(1, 181)]), path)
+    players = [long_player(i) for i in range(1, 181)] + [player(181)]
+    build_report(replace(report_data, players=players), path)
     pages = [page.extract_text() for page in PdfReader(path).pages]
-    assert len(pages) > 8
-    assert "Track 180" in "\n".join(pages)
-    assert sum("Effective" in text and "Sprints" in text for text in pages) >= 5
-    assert all(len(text) > 100 for text in pages)
+    text = "\n".join(pages)
+    assert "Track 50\n" in text and "Track 51\n" not in text and "Track 181" not in text
+    assert "Listed: 50 of 181 tracks" in " ".join(text.split())
+    assert "The other 131 tracks" in " ".join(text.split())
+    assert sum("Effective" in page and "Sprints" in page for page in pages) >= 2
+    assert all(len(page) > 100 for page in pages)
+
+
+def test_data_quality_section_and_honest_sprint_and_calibration_text(
+    tmp_path, report_data
+):
+    from app.schemas.calibration import CalibrationQualityRead
+    from app.schemas.player_analytics import TrackCoverageSummary
+
+    coverage = TrackCoverageSummary(
+        match_id=42,
+        video_id=1,
+        job_id=2,
+        video_duration_seconds=300,
+        track_count=2,
+        measured_track_count=1,
+        total_observed_seconds=0.1,
+        mean_simultaneous_tracks=0.1 / 300,
+        median_observed_seconds=0.05,
+        p90_observed_seconds=0.1,
+        longest_observed_seconds=0.1,
+        short_fragment_seconds=15,
+        short_fragment_count=2,
+        short_fragment_percent=100,
+        sprint_eligible_tracks=0,
+        speed_window_seconds=0.2,
+        peak_speed_window_seconds=1,
+        sprint_speed_threshold_mps=7,
+        sprint_min_duration_seconds=1,
+        sprint_method="sustained_window_mean_v1",
+        warning="Track IDs are CV track fragments, not footballers.",
+    )
+    calibration = CalibrationQualityRead(
+        fit_point_count=4,
+        fit_residual_metres=0.0,
+        fit_residual_basis="exact_four_point_fit",
+        validation_method="none",
+        validation_point_count=0,
+        validation_mean_error_metres=None,
+        validation_max_error_metres=None,
+        note="Four landmarks define the homography exactly.",
+    )
+    fragment = player(1).model_copy(
+        update=dict(
+            sprint_count=0,
+            sprint_distance_metres=0,
+            sprint_duration_seconds=0,
+            sprint_eligible=False,
+            longest_continuous_seconds=0.1,
+        )
+    )
+    path = tmp_path / "quality.pdf"
+    build_report(
+        replace(
+            report_data,
+            players=[fragment, player(2, True)],
+            coverage=coverage,
+            calibration=calibration,
+            assigned_positions=(17, 20),
+            speed_window_seconds=0.2,
+        ),
+        path,
+    )
+    text = " ".join(" ".join(p.extract_text() for p in PdfReader(path).pages).split())
+    for expected in (
+        "Data quality and coverage",
+        "computer-vision track fragments, not named footballers",
+        "2 (1 with measured movement)",
+        "Tracks observed under 15 s 2 of 2 (100.0%)",
+        "Team A 1; Team B 1; Unknown 0 (0.0%)",
+        "17 of 20 usable positions belong to Team A or B tracks (85.0%)",
+        "4 landmarks; fit residual 0.00 m (exact four-point fit, about 0 by "
+        "construction)",
+        "Not measured: this calibration is not independently validated.",
+        "Insufficient coverage",
+        "highest mean speed over at least 1 s of continuous measured movement",
+        "insufficient coverage, not as zero sprints",
+        "Track analytics",
+    ):
+        assert expected in text, expected
+    assert "Max speed (km/h)" not in text
 
 
 @pytest.mark.parametrize("missing", ["players", "teams", "both"])
@@ -123,7 +227,7 @@ def test_partial_families_are_explicit(tmp_path, report_data, missing):
     build_report(replace(report_data, **changes), path)
     text = " ".join(page.extract_text() for page in PdfReader(path).pages)
     if "players" in changes:
-        assert "no current player analytics result" in text and "Track 1" not in text
+        assert "no current track analytics result" in text and "Track 1" not in text
     if "teams" in changes:
         assert (
             "no current team tactical analytics result" in text
@@ -190,6 +294,39 @@ def test_reject_truncated_pdf(tmp_path, report_data):
 )
 def test_spreadsheet_text_escaped(value):
     assert csv_cell(value) == "'" + value
+
+
+def test_player_csv_marks_unmeasurable_sprints_and_adds_coverage():
+    fragment = player(1).model_copy(
+        update=dict(
+            sprint_count=0,
+            sprint_distance_metres=0,
+            sprint_duration_seconds=0,
+            sprint_eligible=False,
+            longest_continuous_seconds=0.1,
+        )
+    )
+    measured = long_player(2)
+    rows = [
+        dict(zip(PLAYER_COLUMNS, player_csv_row(row, {1: "team_a"}, 300), strict=True))
+        for row in (fragment, measured, player(3))
+    ]
+    assert rows[0]["sprint_detection"] == "insufficient_observation_coverage"
+    assert rows[0]["sprint_count"] == rows[0]["sprint_distance_metres"] == ""
+    assert rows[0]["effective_team"] == "Team A"
+    assert rows[0]["observed_coverage_percent"] == pytest.approx(0.1 / 3)
+    assert rows[1]["sprint_detection"] == "measured" and rows[1]["sprint_count"] == 0
+    assert (rows[1]["peak_speed_mps"], rows[1]["peak_speed_kmh"]) == (6, 21.6)
+    assert rows[1]["max_speed_mps"] == 10  # The raw window maximum is kept.
+    assert (
+        rows[2]["sprint_detection"] == "earlier_rule" and rows[2]["sprint_count"] == 1
+    )
+    assert rows[2]["effective_team"] == "Unknown" and rows[2]["peak_speed_mps"] == ""
+    no_video = player_csv_row(fragment, None, None)
+    assert (
+        dict(zip(PLAYER_COLUMNS, no_video, strict=True))["observed_coverage_percent"]
+        == ""
+    )
 
 
 def test_csv_numeric_null_and_nonfinite():

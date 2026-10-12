@@ -177,3 +177,38 @@ def compute_homography(
         )
     transform_points(image, matrix)
     return matrix
+
+
+def leave_one_out_errors(
+    image_points: ArrayLike,
+    pitch_points: ArrayLike,
+    *,
+    ransac_threshold_metres: float = 0.5,
+) -> list[float] | None:
+    """Metres between each landmark and its position predicted by a homography
+    fitted WITHOUT it; None with fewer than five pairs (every fold needs four).
+
+    Unlike the fit residual, every error is measured on a point the fit did not
+    see. It checks the selected landmarks' mutual consistency under one planar
+    homography; it is not ground-truth position accuracy for players. A fold whose
+    remaining points are degenerate cannot predict its landmark and is skipped.
+    """
+    image, pitch = _points(image_points, 4), _points(pitch_points, 4)
+    if image.shape != pitch.shape:
+        raise ValueError("Image and pitch point lists must have the same length")
+    if len(image) < 5:
+        return None
+    errors = []
+    for held_out in range(len(image)):
+        keep = np.arange(len(image)) != held_out
+        try:
+            matrix = compute_homography(
+                image[keep],
+                pitch[keep],
+                ransac_threshold_metres=ransac_threshold_metres,
+            )
+            predicted = transform_point(image[held_out], matrix)
+        except ValueError:
+            continue
+        errors.append(float(np.linalg.norm(np.subtract(predicted, pitch[held_out]))))
+    return errors

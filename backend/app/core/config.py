@@ -72,6 +72,14 @@ class Settings(BaseSettings):
     trajectory_max_gap_seconds: float = Field(
         default=2, gt=0, le=60, allow_inf_nan=False
     )
+    # Mapped positions up to this far outside the touch/goal lines stay usable
+    # (classified "near boundary"; coordinates are never clamped). Box bottoms
+    # and calibration error put on-pitch players just outside the lines: rows
+    # rejected under the old zero tolerance lay 0.06 m (median) to 0.22 m (max)
+    # outside, and four-point held-out error near the touchline was ~0.9 m.
+    pitch_boundary_tolerance_metres: float = Field(
+        default=1.0, ge=0, le=5, allow_inf_nan=False
+    )
     trajectory_smoothing_window: int = Field(default=3, ge=1, le=11)
     trajectory_smoothing_max_shift_metres: float = Field(
         default=0.5, ge=0, le=5, allow_inf_nan=False
@@ -87,6 +95,12 @@ class Settings(BaseSettings):
     # KPI_QUALITY_REPORT.md); 0 measures every consecutive observation pair.
     player_speed_window_seconds: float = Field(
         default=0.2, ge=0, le=2, allow_inf_nan=False
+    )
+    # Peak speed and sprints use the mean speed over at least this much
+    # continuous measured movement, so one noisy window cannot set a track's
+    # maximum. Shorter runs give no peak and no sprint decision.
+    player_peak_speed_window_seconds: float = Field(
+        default=1.0, gt=0, le=10, allow_inf_nan=False
     )
     player_heatmap_bins_x: int = Field(default=20, ge=1, le=100)
     player_heatmap_bins_y: int = Field(default=12, ge=1, le=100)
@@ -107,6 +121,11 @@ class Settings(BaseSettings):
         if self.team_min_samples > self.team_max_samples_per_track:
             raise ValueError(
                 "TEAM_MIN_SAMPLES must not exceed TEAM_MAX_SAMPLES_PER_TRACK"
+            )
+        if self.player_peak_speed_window_seconds < self.player_speed_window_seconds:
+            raise ValueError(
+                "PLAYER_PEAK_SPEED_WINDOW_SECONDS must be at least "
+                "PLAYER_SPEED_WINDOW_SECONDS"
             )
         return self
 

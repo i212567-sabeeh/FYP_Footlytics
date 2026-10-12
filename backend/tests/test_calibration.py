@@ -76,6 +76,46 @@ def test_create_read_update_and_no_duplicate_calibration(
         assert len(session.scalars(select(PitchCalibration)).all()) == 1
 
 
+def test_four_point_quality_is_a_fit_residual_not_accuracy(
+    client, source, payload, coach_headers
+):
+    saved = client.post(endpoint(source), headers=coach_headers, json=payload).json()
+    quality = saved["quality"]
+    assert quality["fit_point_count"] == 4
+    assert quality["fit_residual_basis"] == "exact_four_point_fit"
+    assert quality["fit_residual_metres"] == saved["reprojection_error"] < 1e-5
+    assert quality["validation_method"] == "none"
+    assert quality["validation_point_count"] == 0
+    assert quality["validation_mean_error_metres"] is None
+    assert "by construction" in quality["note"]
+    assert "does not validate positional accuracy" in quality["note"]
+
+
+def test_extra_landmarks_add_leave_one_out_consistency(
+    client, source, payload, coach_headers
+):
+    # The synthetic frame maps (x, y) px -> (105 x / 63, 68 y / 47) m exactly; the
+    # centre-spot landmark is deliberately placed 3 m off its true position. The
+    # other extra landmark is off both diagonals so no fold is left degenerate.
+    payload["image_points"] += [{"x": 31.5, "y": 23.5}, {"x": 20.0, "y": 8.0}]
+    payload["pitch_points"] += [
+        {"x": 55.5, "y": 34.0},
+        {"x": 20 * 105 / 63, "y": 8 * 68 / 47},
+    ]
+    saved = client.post(endpoint(source), headers=coach_headers, json=payload).json()
+    quality = saved["quality"]
+    assert quality["fit_point_count"] == 6
+    assert quality["fit_residual_basis"] == "fit_landmarks"
+    assert quality["validation_method"] == "leave_one_out"
+    assert quality["validation_point_count"] == 6
+    # The fit residual over all six stays small, while held-out prediction
+    # exposes the inconsistent landmark (at least its 3 m offset).
+    assert quality["validation_max_error_metres"] >= 3 - 0.05
+    assert quality["validation_mean_error_metres"] > 0.5
+    assert "not ground-truth player position accuracy" in quality["note"]
+    assert client.get(endpoint(source), headers=coach_headers).json() == saved
+
+
 @pytest.mark.parametrize("timestamp,number", [(None, 0), (0.3, 3)])
 def test_real_first_and_later_frame_jpeg(
     client, source, coach_headers, timestamp, number

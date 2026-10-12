@@ -3,7 +3,7 @@ import { ApiError, apiRequest } from '../../api/client'
 import { listRecords } from '../football/api'
 import { mediaKey } from '../media/api'
 import type { JobType, ProcessingJob } from '../media/types'
-import type { PlayerAnalytics, TeamAnalytics, TeamAssignment, TeamSnapshot, TrackHeatmap, TrajectoryResult } from './types'
+import type { PlayerAnalytics, TeamAnalytics, TeamAssignment, TeamSnapshot, TrackCoverageSummary, TrackHeatmap, TrajectoryResult } from './types'
 
 export const analyticsKey = (matchId: number) => [...mediaKey(matchId), 'analytics'] as const
 export const playerKey = (matchId: number) => [...analyticsKey(matchId), 'players'] as const
@@ -20,6 +20,11 @@ export function jobVersion(jobs: ProcessingJob[], kinds: readonly JobType[]): st
 export function usePlayerAnalytics(matchId: number, version: string, offset: number) {
   return useQuery({ queryKey: [...playerKey(matchId), version, 'list', offset], gcTime: 0,
     queryFn: ({ signal }) => listRecords<PlayerAnalytics>(`matches/${matchId}/player-analytics`, { offset, limit: 25 }, signal) })
+}
+export function useTrackCoverage(matchId: number, version: string) {
+  // One result version never changes, so switching tabs must not refetch it.
+  return useQuery({ queryKey: [...playerKey(matchId), version, 'coverage'], staleTime: Infinity,
+    queryFn: ({ signal }) => apiRequest<TrackCoverageSummary>(`matches/${matchId}/player-analytics/summary`, { signal }) })
 }
 export function usePlayerDetail(matchId: number, version: string, trackId: number | null) {
   return useQuery({ queryKey: [...playerKey(matchId), version, 'detail', trackId], gcTime: 0, enabled: trackId !== null,

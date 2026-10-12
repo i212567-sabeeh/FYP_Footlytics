@@ -185,6 +185,9 @@ def test_worker_preserves_raw_artifact_and_publishes_auditable_rows_and_summary(
 ):
     path = settings.storage_dir / coordinates.artifact_relative_path
     raw_bytes = path.read_bytes()
+    # Strict lines: track 3 ends exactly 1 m beyond x = 0, inside the default
+    # boundary band (see test_default_boundary_band_keeps_near_rows_unclamped).
+    monkeypatch.setattr(settings, "pitch_boundary_tolerance_metres", 0.0)
     monkeypatch.setattr(trajectory_pipeline, "PROGRESS_ROWS", 2)
     state = Mock(wraps=worker._running)
     monkeypatch.setattr(worker, "_running", state)
@@ -288,12 +291,16 @@ def test_empty_coordinates_publish_header_only_with_warning(
 def test_all_usable_and_all_rejected_results_have_correct_terminal_state(
     client,
     coordinates,
+    settings,
     engine,
     coach_headers,
     queue,
     usable,
     status,
+    monkeypatch,
 ):
+    # Strict lines, so the whole outside track is rejected (see the band test).
+    monkeypatch.setattr(settings, "pitch_boundary_tolerance_metres", 0.0)
     job = enqueue(client, coordinates.match_id, coach_headers)
     worker.clean_trajectories(job["id"], 0)
     stored = test_jobs.persisted_job(engine, job["id"])
@@ -301,6 +308,41 @@ def test_all_usable_and_all_rejected_results_have_correct_terminal_state(
     data = summary(client, coordinates.match_id, coach_headers).json()
     assert data["source_rows"] == 3 and data["usable_rows"] == usable
     assert data["rejected_rows"] == 3 - usable and data["segments"] == int(bool(usable))
+
+
+@pytest.mark.parametrize("coordinates", ["outside"], indirect=True)
+def test_default_boundary_band_keeps_near_rows_unclamped(
+    client,
+    coordinates,
+    settings,
+    engine,
+    coach_headers,
+    queue,
+):
+    # Track 3 lies 2.5, 2 and 1 m beyond x = 0; only the last row is within the
+    # default 1 m band. It stays usable at its raw position, never moved onto x = 0.
+    assert settings.pitch_boundary_tolerance_metres == 1.0
+    job = enqueue(client, coordinates.match_id, coach_headers)
+    worker.clean_trajectories(job["id"], 0)
+    stored = test_jobs.persisted_job(engine, job["id"])
+    assert stored.status == "completed_with_warnings"
+    rows = test_coordinate_jobs.rows_at(
+        settings.storage_dir / stored.artifact_relative_path
+    )
+    assert [float(r["raw_pitch_x"]) for r in rows] == [-2.5, -2, -1]
+    assert [(r["usable"], r["status"]) for r in rows] == [
+        ("false", "outside_pitch"),
+        ("false", "outside_pitch"),
+        ("true", "segment_start"),
+    ]
+    near = rows[2]
+    assert near["inside_pitch"] == "false"
+    assert float(near["clean_pitch_x"]) == float(near["raw_pitch_x"]) == -1
+    assert float(near["clean_pitch_y"]) == float(near["raw_pitch_y"])
+    data = summary(client, coordinates.match_id, coach_headers).json()
+    assert (data["usable_rows"], data["rejected_rows"], data["segments"]) == (1, 2, 1)
+    assert (data["outside_pitch_rows"], data["near_boundary_rows"]) == (2, 1)
+    assert data["boundary_tolerance_metres"] == 1.0
 
 
 def test_missing_coordinate_result_never_starts_upstream_jobs(

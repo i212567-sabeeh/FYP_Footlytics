@@ -74,7 +74,7 @@ describe('report states and actions', () => {
     expect(await screen.findByText(/Current report ·/)).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Generate PDF Report' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Download PDF Report' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Download Player Analytics CSV' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Download Track Analytics CSV' })).toBeEnabled()
   })
   it('blocks duplicate jobs and shows measured stage/progress', async () => {
     jobs = [reportJob]
@@ -131,7 +131,7 @@ describe('report states and actions', () => {
     }
     expect(screen.getByText('Needs current analytics')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Download Team Analytics CSV' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Download Player Analytics CSV' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Download Track Analytics CSV' })).toBeEnabled()
   })
   it.each([['missing', empty, 'Not generated'], ['stale', { ...current, current: false, stale: true }, 'Needs regeneration'], ['current', current, 'Available']] as const)(
     'labels a %s PDF report', async (_, value, label) => {
@@ -142,7 +142,7 @@ describe('report states and actions', () => {
   it('disables CSV exports without their current analytics', async () => {
     panel({ playersReady: false, teamsReady: false })
     await screen.findByText('No report generated yet.')
-    expect(screen.getByRole('button', { name: 'Download Player Analytics CSV' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Download Track Analytics CSV' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Download Team Analytics CSV' })).toBeDisabled()
   })
 })
@@ -150,7 +150,7 @@ describe('report states and actions', () => {
 describe('authenticated downloads', () => {
   it.each([
     ['Download PDF Report', 'report/file', 'footlytics-match-1-report.pdf'],
-    ['Download Player Analytics CSV', 'exports/player-analytics.csv', 'footlytics-match-1-player-analytics.csv'],
+    ['Download Track Analytics CSV', 'exports/player-analytics.csv', 'footlytics-match-1-player-analytics.csv'],
     ['Download Team Analytics CSV', 'exports/team-analytics.csv', 'footlytics-match-1-team-analytics.csv'],
   ])('downloads %s through the protected client', async (button, route, filename) => {
     status = current

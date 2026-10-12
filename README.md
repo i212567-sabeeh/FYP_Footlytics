@@ -100,7 +100,7 @@ FYP_Footlytics/
 |   |   |-- api/ analytics/ auth/ core/ cv/ database/ evaluation/
 |   |   |-- models/ reports/ schemas/ services/ workers/
 |   |   `-- main.py
-|   |-- alembic/versions/ (0001_users_and_roles through 0015_team_color_prototypes)
+|   |-- alembic/versions/ (0001_users_and_roles through 0016_processing_job_events)
 |   |-- tests/
 |   `-- alembic.ini, requirements*.txt, requirements-dev.lock, requirements-wsl-cpu.lock, pyproject.toml
 |-- storage/
@@ -192,7 +192,7 @@ python scripts/create_admin.py --email admin@example.com --name "FOOTLYTICS Admi
 ```
 
 Choose the password at the secure prompts; there is no default password. The
-current unique migration head is `0015_team_color_prototypes`. Never downgrade the
+current unique migration head is `0016_processing_job_events`. Never downgrade the
 development database to check migrations: pytest uses temporary databases.
 
 ### Start Redis, API and worker (separate Ubuntu terminals)
@@ -226,7 +226,11 @@ python scripts/run_worker.py
 ```
 
 The official worker wrapper uses queue `video-processing`, JSON serialization,
-and shared settings. Add `--burst` to exit after queued jobs finish. Workers
+and shared settings. Add `--burst` to exit after queued jobs finish. The worker
+keeps running through Redis outages: it logs "Redis temporarily unavailable",
+"Reconnecting to Redis in N s" with capped backoff and "Worker recovered", and
+exits only on Ctrl+C/SIGTERM ("Worker exiting permanently: stop requested"), after
+`--burst`, or after five consecutive loop failures while Redis is reachable. Workers
 receive job IDs and attempt numbers, create their own sessions, and persist safe
 failures. An unavailable Redis service returns an error and never starts CV in
 an HTTP request. Native Windows workers are deliberately rejected.
@@ -255,7 +259,11 @@ output. `npm ci` respects `frontend/package-lock.json`.
 
 Check health with `curl http://127.0.0.1:8000/api/health` in Ubuntu or
 `Invoke-RestMethod http://127.0.0.1:8000/api/health` in PowerShell. It reports
-liveness only; it does not test Redis or CV readiness. Vite proxies `/api` to
+liveness only; it does not test Redis or CV readiness. `GET /api/health/ready`
+reports database, Redis and worker availability (worker count, busy workers and
+the latest heartbeat age) without connection details; it returns 503 only when the
+database is unreachable. The processing pipeline shows "No processing worker is
+currently available" from it. Vite proxies `/api` to
 `API_PROXY_TARGET` (default `http://127.0.0.1:8000`). API base is
 `VITE_API_BASE_URL=/api`. If Windows localhost forwarding is unavailable, set
 `API_PROXY_TARGET` to the Ubuntu IP and restart Vite; keep the API bound to
@@ -393,7 +401,8 @@ never returned; the request's hash is cleared after review. Duplicate submission
 do not overwrite accounts or requests, and concurrent reviews accept only one
 decision. Run `python -m alembic -c backend/alembic.ini upgrade head` before
 starting the updated API/worker. Migration `0014_signup_requested_role` preserves
-legacy requests; `0015_team_color_prototypes` adds versioned team-color evidence.
+legacy requests; `0015_team_color_prototypes` adds versioned team-color evidence;
+`0016_processing_job_events` adds the append-only job recovery audit (additive).
 Restart already-running API/worker processes after code or migration changes.
 An older API rejects `requested_role` as an unexpected field.
 
@@ -484,6 +493,7 @@ This protects ordinary administration from accidental self-lockout.
 | Endpoint | Access / behavior |
 | --- | --- |
 | `GET /api/health` | Public liveness |
+| `GET /api/health/ready` | Public readiness: database, Redis and worker availability; 503 only when the database is down |
 | `POST /api/auth/login` | JSON credentials; returns bearer token |
 | `GET /api/auth/me` | Active authenticated user; own profile and roles |
 | `GET /api/users?offset=0&limit=25` | Admin; `items`, `total`, `offset`, `limit` (limit 1–100) |
@@ -535,7 +545,7 @@ The top bar shows breadcrumbs that name the open match from data already loaded.
 | Matches / Match details | Filtered match rows; a match header (teams, format, date, pitch size, video status) and the **processing pipeline**, derived only from the current video's jobs and current-result checks: Not started, Queued, Running, Completed, Completed with warnings, Failed, Cancelled or Needs regeneration, with the next safe step and the existing Run/Retry actions. |
 | Pitch calibration | A step guide; frame and pitch panels with numbered matching landmarks (frame circles, pitch squares) and X/Y orientation; the saved reprojection error, pair count and homography matrix from the backend. |
 | Detection & tracking review | YOLO and ByteTrack saved-frame viewers with processed-frame navigation (buttons, scrubber, typed frame, ←/→, PgUp/PgDn, Home/End), full-resolution inspection, job status and retry. |
-| Match analytics | Overview (KPIs, result availability, at a glance), Players (metrics table and track details), Team Tactics (data basis, team comparison, metric lists, time series and team centroid paths), Heatmap, Team Assignments, analytics processing and Reports/Exports. |
+| Match analytics | Overview (KPIs, result availability, at a glance), Tracks (per CV Track ID: coverage banner, metrics table and track details), Team Tactics (data basis, team comparison, metric lists, time series and team centroid paths), Heatmap, Team Assignments, analytics processing and Reports/Exports. |
 | Access and squad data | Sign-in/sign-up, access requests, users, clubs, teams, players and squads. |
 
 Opening a page never starts processing. Missing, stale or replaced results are
@@ -673,6 +683,8 @@ Every metadata/file/job route reuses backend match and club authorization.
 | `GET /api/matches/{id}/jobs?offset=0&limit=25` | Scoped paginated history; active jobs first, then newest created |
 | `GET /api/jobs/{id}` | Scoped job status, progress, timestamps and safe messages |
 | `POST /api/jobs/{id}/retry` | Retry failed/cancelled job for the active source; 202 |
+| `POST /api/jobs/{id}/cancel` | Match editors: cancel a queued job, or mark a running job abandoned once it has reported no progress for `JOB_RUNNING_STALE_SECONDS`; optional `{"reason"}`; partial outputs are never published; audited |
+| `GET /api/jobs/{id}/events` | Staff: cancel / abandon / retry audit history |
 
 MP4 and MOV are supported when the installed decoder can read their codec.
 Authorization and match checks happen before multipart parsing. The parser accepts
@@ -1006,8 +1018,11 @@ External sorting uses 4,096-row chunks and merges at most 16 runs at once; bound
 per-track windows avoid loading the match into RAM. Attempt-owned temporary files
 are removed on completion or failure.
 
-Outside-pitch rows retain their raw coordinates, have `usable=false`, null clean
-positions and status `outside_pitch`; coordinates are never clamped. After sorting,
+Rows more than `PITCH_BOUNDARY_TOLERANCE_METRES` (default 1.0 m) beyond the lines
+retain their raw coordinates, have `usable=false`, null clean positions and status
+`outside_pitch`. Rows outside the lines but within that band stay usable at their
+raw position and are counted as `near_boundary_rows` in the saved summary, with the
+tolerance used; coordinates are never clamped. After sorting,
 negative timestamps, duplicate/non-increasing times and conflicting frame order
 are retained as unusable observations. Exact ties use original row order. Temporal
 conflicts do not produce zero-time divisions or invented positions.
@@ -1025,8 +1040,8 @@ timestamp-linear baseline through the window endpoints, takes the median residua
 per axis, and moves the centre observation halfway toward that local estimate.
 Each adjustment is capped in metres. This preserves constant motion at irregular
 timestamps; run endpoints remain unchanged. Rejected points, long gaps and segment
-boundaries terminate the window. Proposals that leave the pitch or violate the
-neighbor plausibility checks are discarded rather than clamped.
+boundaries terminate the window. Proposals beyond the boundary band or violating
+the neighbor plausibility checks are discarded rather than clamped.
 
 **No interpolation is performed.** Cadence can be irregular, so missing samples
 remain gaps, including short gaps. `is_interpolated` is always `false` and
@@ -1038,6 +1053,7 @@ remain gaps, including short gaps. `is_interpolated` is always `false` and
 | `TRAJECTORY_MAX_GAP_SECONDS` | 2 | Maximum continuity gap between usable observations |
 | `TRAJECTORY_SMOOTHING_WINDOW` | 3 | Odd observation window from 1–11; 1 disables smoothing |
 | `TRAJECTORY_SMOOTHING_MAX_SHIFT_METRES` | 0.5 | Maximum adjustment from a raw position; 0 disables smoothing |
+| `PITCH_BOUNDARY_TOLERANCE_METRES` | 1.0 | Band outside the lines that stays usable (`near_boundary`); a judgement (earlier rejected rows lay a median 0.06 m, at most 0.22 m, outside; held-out touchline error was ~0.85 m), not a validated value. Results saved earlier used 0 |
 
 The protected artifact uses
 `storage/tracks/matches/<match_id>/videos/<video_id>/jobs/<job_id>/attempt-<attempt>-<uuid>.csv`.
@@ -1095,12 +1111,16 @@ coarser is unaffected; `0` restores every-consecutive-pair measurement.
   the two ends of a movement window. Total distance is the sum of these distances.
 - Active duration is the sum of window durations, using actual timestamps and
   irregular sampling. It is never the last timestamp minus the first.
-- Average speed is total distance / active duration. Maximum speed is the fastest
-  movement window (a ≥ 0.2 s average, not an instantaneous peak). Both expose m/s
-  and km/h (`m/s × 3.6`). P95 is not implemented.
-- Empty, rejected-only and single-observation tracks have zero observed distance,
-  duration and sprint counts; average and maximum speeds are null when no valid
-  interval exists. A valid stationary interval has positive duration and zero
+- Average speed is total distance / active duration. **Peak speed**, the displayed
+  maximum, is the highest mean speed (summed distance / summed time) over a span of
+  consecutive windows lasting at least `PLAYER_PEAK_SPEED_WINDOW_SECONDS` (1.0 s)
+  within one continuous run, so a single 0.2 s position jump is diluted instead of
+  becoming the maximum. Runs shorter than that give no peak (null, shown as
+  unavailable). The fastest single window is still saved as `max_speed_*` (raw and
+  noise sensitive). Speeds expose m/s and km/h (`m/s × 3.6`). P95 is not implemented.
+- Empty, rejected-only and single-observation tracks have zero observed distance
+  and duration and are not sprint-eligible; average and peak speeds are null when
+  no valid interval exists. A valid stationary interval has positive duration and zero
   speed. NaN/Inf are rejected. First/last frame/time describe usable observation
   extents; they are null when no usable observations exist.
 
@@ -1109,14 +1129,20 @@ coarser is unaffected; `0` restores every-consecutive-pair measurement.
 | `PLAYER_SPRINT_SPEED_THRESHOLD_MPS` | 7.0 | Inclusive sprint speed threshold; methodology-dependent |
 | `PLAYER_SPRINT_MIN_DURATION_SECONDS` | 1.0 | Minimum summed duration of continuous qualifying intervals |
 | `PLAYER_SPEED_WINDOW_SECONDS` | 0.2 | Minimum duration of one movement measurement; 0 = every consecutive pair (results saved before this setting) |
+| `PLAYER_PEAK_SPEED_WINDOW_SECONDS` | 1.0 | Minimum continuous span for peak speed and sprint spans; at least the movement window |
 | `PLAYER_HEATMAP_BINS_X` | 20 | Grid columns along the Match's pitch length |
 | `PLAYER_HEATMAP_BINS_Y` | 12 | Grid rows along the Match's pitch width |
 
-A sprint event is a continuous sequence of intervals at or above the threshold
-whose total duration reaches the minimum. Low speed, a rejected observation,
-invalid time or a segment break ends the candidate. A brief fast burst does not
-count as an event. Sprint count, distance and duration reconcile with the persisted
-event rows, which also retain start/end frames, times, segment and maximum speed.
+A sprint event (`sustained_window_mean_v1`) is a maximal union of overlapping
+1 s spans whose mean speed reaches the threshold, trimmed to its first and last
+window that is itself at or above the threshold, and lasting at least the minimum
+duration. One slower window inside a fast run does not end it; one fast window in a
+slow run cannot create it. A rejected observation, invalid time, a gap or a segment
+break ends the run. A track is **sprint-eligible** only if some continuous run lasts
+at least max(1 s, minimum duration); otherwise its sprint count is not a measured
+zero and is shown as **Insufficient coverage** (blank sprint columns in the CSV).
+Sprint count, distance and duration reconcile with the persisted event rows, which
+also retain start/end frames, times, segment and the fastest 1 s span.
 
 Heatmaps assign each valid interval's entire `dt` to its **starting position's
 cell**. The grid uses that Match's dimensions in metres: X = length, Y = width.
@@ -1153,6 +1179,11 @@ do not invalidate physical analytics**.
   progress, and persist safe failures; there is no synchronous fallback.
 - `GET /api/matches/{match_id}/player-analytics` returns lightweight track summaries
   with `offset`/`limit` pagination (default 25, maximum 100).
+- `GET /api/matches/{match_id}/player-analytics/summary` returns track coverage:
+  track count, median / 90th-percentile / longest observed time, short fragments,
+  observed time vs video duration, sprint-eligible tracks and the saved peak-speed
+  and sprint methods. Track IDs are CV fragments, not players (see
+  docs/KPI_CATALOG.md for peak speed, sprint eligibility and boundary classes).
 - `GET /api/matches/{match_id}/player-analytics/{track_id}` returns one summary.
 - `GET /api/matches/{match_id}/player-analytics/{track_id}/heatmap` returns grid,
   pitch dimensions and sparse occupancy. Missing/stale results return 409, missing
@@ -1252,13 +1283,16 @@ recommendations are not included.
 
 Open **View Analytics** from Match Details, or visit
 `/matches/:matchId/analytics` directly. The protected, lazy-loaded route has
-Overview, Players, Team Tactics, Heatmap and Team Assignments tabs. Admin,
+Overview, Tracks, Team Tactics, Heatmap and Team Assignments tabs. Admin,
 accessible Coach/Analyst and Club Management can view results. Club Management
 is read-only; Player cannot access arbitrary Track-ID analytics. Existing backend
 role and club checks remain authoritative.
 
-Players shows backend distance in metres, active duration, average/maximum speed
-in km/h, sprint count and sprint distance. Select a track for sprint duration,
+Tracks lists one row per CV Track ID, not per player. A coverage banner states
+how fragmented the tracks are; each row shows observed time and share of the video,
+distance in metres, average and peak speed in km/h, sprint count (or
+**Insufficient coverage**) and sprint distance, and tracks under 15 s are flagged
+as short fragments. Select a track for sprint duration,
 segments and observation/interval coverage. Lists use 25-row pages with optional
 sorting of the current page only. Null metrics show **Unavailable**. Track IDs
 belong to a match and are not automatically associated with named players.
@@ -1285,7 +1319,7 @@ Phase 12 tactics; stale tactics are hidden with **“Team assignments changed.
 Regenerate team tactical analytics.”** Phase 11 physical analytics remain usable
 and are not invalidated by assignment edits.
 
-Explicit **Generate Player Analytics** and **Generate Team Tactical Analytics**
+Explicit **Generate Track Analytics** and **Generate Team Tactical Analytics**
 actions reuse ProcessingJob and the existing queue. Current trajectories and,
 for team tactics, assignments are required. Active jobs show stage/progress and
 use the existing two-second polling; terminal jobs stop polling. Failed jobs show
@@ -1309,8 +1343,13 @@ then refreshes report status without invalidating unrelated analytics queries.
 An active source video and editable Match are required to queue generation.
 
 The A4 PDF contains actual Match/club/team metadata, pitch dimensions, generation
-time, factual availability/counts, all analyzed tracks with effective team labels,
-distance, active duration, average/maximum speed and sprint summaries. Team A/B
+time, factual availability/counts, and a **Data quality and coverage** section
+(track fragmentation, observed time, sprint-eligible tracks, classification
+coverage, calibration fit residual and independent landmark check). The track
+table lists tracks observed for at least 15 s, longest first and at most 50 (the
+10 longest when fewer qualify; the CSV keeps every track), with effective team,
+observed time, share of the video, distance, average and peak speed and sprints or
+**Insufficient coverage**. Team A/B
 tables include snapshot coverage, centroid, width, depth, compactness, spacing,
 footprint and centroid separation where available. **Width = Y range; depth = X
 range.** Methodology and limitations accompany every report; no metric is
@@ -1318,7 +1357,8 @@ recalculated or coaching judgment inferred. Tables paginate with repeated header
 
 Heatmaps read saved Phase 11 occupancy cells, using the Match's actual pitch
 length (X) and width (Y). `REPORT_HEATMAP_LIMIT` defaults to **4** (allowed 0–12):
-tracks with usable duration are selected in ascending Track ID, without ranking.
+the tracks with the longest observed time are selected (a coverage order, not a
+performance ranking), and each heatmap states its share of the video.
 If either analytics family is unavailable/stale, the PDF labels it unavailable.
 If both are unavailable, an informational report is generated with a job warning.
 Unavailable numerical values remain unavailable or a labeled dash, never a fake
@@ -1621,7 +1661,8 @@ Never present a controlled stationary QA clip as real player movement evidence.
 | API rejects JWT settings | Replace the example `JWT_SECRET` with a private random value; restart API and worker. |
 | Missing tables / schema errors | Activate the same environment, check `DATABASE_URL`, and run Alembic upgrade/current/check. |
 | 503 queue unavailable | Check `redis-cli ping`, `REDIS_URL` and queue settings, start Redis, then use the job's Retry action. |
-| Job remains queued | Start `python scripts/run_worker.py` in WSL with the same database/storage/queue settings. |
+| Job remains queued | The pipeline warns after 10 minutes (for example "No active worker appears to be processing this job"). Start `python scripts/run_worker.py` in WSL with the same database/storage/queue settings, or cancel the job and retry it. `GET /api/health/ready` shows worker availability. |
+| Job stuck running | After 15 minutes without progress the job shows "Mark job abandoned". Abandoning publishes nothing partial; retry it afterwards. |
 | Job fails | Read its safe UI error and worker log; fix the cause, then retry. A retry gets a new attempt and preserves valid history. |
 | Stale or unavailable result | Complete the current required upstream stages. Replacing a video requires new calibration and processing. |
 | API unavailable in browser | Check health, Vite's API proxy target and Windows-to-WSL localhost forwarding. |

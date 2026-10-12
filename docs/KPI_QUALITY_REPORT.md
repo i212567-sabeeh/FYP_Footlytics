@@ -27,6 +27,18 @@ Evidence is labelled by kind and never mixed:
 | Team centroid path (UI) | Could join snapshots across frames with no observation | Frames without usable rows produce no series row | Path breaks when the frame step exceeds the series cadence | Line across the gap | Separate runs | Frontend test | — |
 | Unmeasured distance/sprints (UI, PDF) | Showed "0.0 m" and "0" | API/CSV contract stores 0 with zero active time | Shown as "Unavailable"/"—" when no window was measured | 0.0 m | Unavailable | Frontend and PDF tests | API/CSV keep numeric 0 with `active_duration_seconds` 0 |
 
+**Later change (2026-10-12):** the displayed maximum is now *peak speed*, the
+highest mean over a continuous 1 s span (`sustained_window_mean_v1`). The 0.2 s
+window maximum above is still saved as `max_speed`. Sprints use the same 1 s spans,
+and a track is sprint-eligible only with a continuous run of at least 1 s. On the
+five-minute clip (771 tracks, recomputed from saved trajectories):
+
+- The maximum fell from 11.49 to 7.68 m/s, and tracks above 8 m/s fell from 17 to 0.
+- 230 tracks moved but had no 1 s run, so they have no peak.
+- The new rule finds one borderline sprint (1.00 s at 7.04 m/s, not visually verified) where the old rule found none.
+
+This is [Qualitative] evidence only; no speed ground truth exists. The method is defined in [KPI_CATALOG.md](KPI_CATALOG.md).
+
 Investigated and **not** changed (evidence insufficient or negative): detection
 inference size, ByteTrack thresholds, automatic team classification, Phase 10
 cleaning tolerances and the calibration model. Details below.
