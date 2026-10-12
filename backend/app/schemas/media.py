@@ -1,9 +1,12 @@
 from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, field_validator
 
 from app.core.jobs import JobStatus, JobType
 from app.schemas.coordinates import CoordinateSummary
 from app.schemas.detection import DetectionSummary
-from app.schemas.football import ReadModel
+from app.schemas.football import ReadModel, RequestModel
 from app.schemas.player_analytics import AnalyticsSummary
 from app.schemas.reports import ReportSummary
 from app.schemas.team_analytics import TacticsSummary
@@ -32,6 +35,31 @@ class MatchVideoRead(ReadModel):
     updated_at: datetime
 
 
+class JobHealthRead(BaseModel):
+    """Whether an active job is plausibly progressing. Stable between polls:
+    elapsed time is derived by clients from ``waiting_since``."""
+
+    # ok: normal; delayed: queued behind other work on a busy worker;
+    # stale: no evidence it will progress (no worker, lost queue entry,
+    # unreachable queue, or no progress report within the running threshold).
+    state: Literal["ok", "delayed", "stale"]
+    reason: (
+        Literal[
+            "no_worker",
+            "worker_busy",
+            "not_claimed",
+            "queue_unreachable",
+            "no_progress",
+        ]
+        | None
+    ) = None
+    # Queued: when it was queued (or re-queued). Running: its last progress report.
+    waiting_since: datetime
+    stale_after_seconds: int
+    can_cancel: bool
+    recovery_action: Literal["cancel", "abandon"] | None = None
+
+
 class ProcessingJobRead(ReadModel):
     id: int
     match_id: int
@@ -56,3 +84,30 @@ class ProcessingJobRead(ReadModel):
     report_summary: ReportSummary | None
     created_at: datetime
     updated_at: datetime
+    # Present only for queued or running jobs.
+    health: JobHealthRead | None = None
+
+
+class JobCancel(RequestModel):
+    reason: Annotated[str, Field(max_length=500)] | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def blank_is_none(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class ProcessingJobEventRead(ReadModel):
+    id: int
+    job_id: int
+    match_id: int
+    attempt: int
+    action: Literal["cancel", "abandon", "retry"]
+    from_status: JobStatus
+    to_status: JobStatus
+    reason: str | None
+    details: dict | None
+    actor_user_id: int
+    created_at: datetime

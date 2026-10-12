@@ -16,6 +16,7 @@ from app.database.session import create_database_engine, create_session_factory
 from app.main import create_app
 from app.models.user import User
 from app.schemas.user import UserCreate
+from app.services.system_status import WorkerAvailability, get_worker_status
 from app.services.user_service import create_user
 
 # Explicitly synthetic credentials, used only with disposable test databases.
@@ -56,9 +57,23 @@ def session(engine: Engine) -> Iterator[Session]:
         yield database_session
 
 
+IDLE_WORKER = WorkerAvailability(
+    redis="ok", workers=1, busy=0, last_heartbeat_age_seconds=1.0
+)
+
+
+def fixed_worker_status(availability: WorkerAvailability):
+    """Dependency override: tests never contact a real Redis for worker status."""
+    return lambda: lambda: availability
+
+
 @pytest.fixture
 def client(settings: Settings, engine: Engine) -> Iterator[TestClient]:
-    with TestClient(create_app(settings)) as test_client:
+    application = create_app(settings)
+    application.dependency_overrides[get_worker_status] = fixed_worker_status(
+        IDLE_WORKER
+    )
+    with TestClient(application) as test_client:
         yield test_client
 
 

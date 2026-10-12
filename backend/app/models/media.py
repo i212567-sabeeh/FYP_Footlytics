@@ -15,12 +15,13 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
     text,
     true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, UTCDateTime
+from app.database.base import Base, UTCDateTime, utc_now
 from app.models.football import Match, Timestamps
 from app.models.user import User
 
@@ -153,3 +154,36 @@ class ProcessingJob(Timestamps, Base):
     match: Mapped[Match] = relationship(foreign_keys=[match_id])
     video: Mapped[MatchVideo] = relationship(foreign_keys=[video_id])
     created_by: Mapped[User] = relationship()
+
+
+class ProcessingJobEvent(Base):
+    """Append-only audit trail of recovery actions on a processing job.
+
+    A retry resets a job row for its next attempt, so who cancelled, abandoned
+    or retried which attempt, and why, is recorded here instead.
+    """
+
+    __tablename__ = "processing_job_events"
+    __table_args__ = (
+        CheckConstraint("action IN ('cancel', 'abandon', 'retry')", name="action"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(
+        ForeignKey("processing_jobs.id", ondelete="RESTRICT"), index=True
+    )
+    match_id: Mapped[int] = mapped_column(
+        ForeignKey("matches.id", ondelete="RESTRICT"), index=True
+    )
+    attempt: Mapped[int] = mapped_column(Integer)
+    action: Mapped[str] = mapped_column(String(16))
+    from_status: Mapped[str] = mapped_column(String(32))
+    to_status: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str | None] = mapped_column(Text)
+    details: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    actor_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, server_default=func.now()
+    )

@@ -84,7 +84,9 @@ def check_upload(
         is not None
     ):
         raise DomainError(
-            409, "Wait for the active preparation job before replacing the video."
+            409,
+            "Wait for the active processing job before replacing the video. If it "
+            "is stuck, cancel it from the processing pipeline first.",
         )
     return current.id if current else None
 

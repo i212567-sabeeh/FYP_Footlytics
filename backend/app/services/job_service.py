@@ -17,9 +17,9 @@ from app.core.jobs import (
 )
 from app.database.base import utc_now
 from app.models.football import Match
-from app.models.media import MatchVideo, ProcessingJob
+from app.models.media import MatchVideo, ProcessingJob, ProcessingJobEvent
 from app.models.user import User
-from app.schemas.media import ProcessingJobRead
+from app.schemas.media import JobCancel, ProcessingJobRead
 from app.services.coordinate_inputs import current_mapping_inputs
 from app.services.coordinate_service import current_coordinates
 from app.services.detection_inputs import current_calibration, snapshot
@@ -34,6 +34,11 @@ from app.services.trajectory_service import current_trajectories
 from app.workers.queue import JobQueue
 
 logger = logging.getLogger(__name__)
+
+ACTIVE_JOB_CONFLICT = (
+    "A processing job is already queued or running. If it is stuck, cancel it "
+    "from the processing pipeline first."
+)
 
 
 def lock_match_for_media(session: Session, user: User, match_id: int) -> Match:
@@ -242,7 +247,7 @@ def _create_job(
             session.commit()  # Release the match lock without enqueueing again.
             return prepared
     if active_job(session, match_id) is not None:
-        raise DomainError(409, "A processing job is already queued or running")
+        raise DomainError(409, ACTIVE_JOB_CONFLICT)
     calibration = (
         snapshot(current_calibration(session, match, video))
         if job_type in (JobType.PLAYER_DETECTION, JobType.PLAYER_TRACKING)
@@ -378,7 +383,7 @@ def retry_job(
             "This job belongs to a replaced video. Process the current video instead.",
         )
     if active_job(session, match_id) is not None:
-        raise DomainError(409, "A processing job is already queued or running")
+        raise DomainError(409, ACTIVE_JOB_CONFLICT)
     if job.job_type == JobType.VIDEO_PREPARATION:
         prepared = _preparation_for_video(session, video)
         if prepared is not None and prepared.status in (
@@ -413,6 +418,23 @@ def retry_job(
         job.assignment_snapshot = inputs.assignment_version
     if job.job_type == JobType.MATCH_REPORT:
         job.report_snapshot = capture_inputs(session, user, match_id, settings).snapshot
+    # The row is reset for the next attempt; keep the replaced outcome on record.
+    session.add(
+        ProcessingJobEvent(
+            job_id=job.id,
+            match_id=match_id,
+            attempt=job.attempt,
+            action="retry",
+            from_status=job.status,
+            to_status=JobStatus.QUEUED,
+            details={
+                "previous_stage": job.current_stage,
+                "previous_error": job.error_message,
+                "previous_progress_percent": job.progress_percent,
+            },
+            actor_user_id=user.id,
+        )
+    )
     job.detection_summary = None
     job.tracking_summary = None
     job.classification_summary = None
@@ -434,3 +456,123 @@ def retry_job(
     _commit_queued(session, job)
     logger.info("Retry %s requested for processing job %s", job.retry_count, job_id)
     return _enqueue(session, job, queue)
+
+
+def cancel_job(
+    session: Session,
+    user: User,
+    job_id: int,
+    data: JobCancel,
+    queue: JobQueue,
+    settings: Settings,
+) -> ProcessingJob:
+    """Cancel a queued job, or mark a stale running job abandoned.
+
+    The state change is conditional on the exact attempt, status and last update
+    read under the match lock, so a worker that claims or advances the job first
+    wins and the request fails with 409. Workers publish results only through
+    RUNNING-conditional transitions and delete unpublished bundles when superseded,
+    so a cancelled attempt never publishes partial outputs. Redis cleanup is best
+    effort; a worker that still receives the job skips it.
+    """
+    match_id = get_job(session, user, job_id).match_id
+    lock_match_for_media(session, user, match_id)
+    job = session.get(ProcessingJob, job_id, populate_existing=True)
+    assert job is not None
+    if job.status not in ACTIVE_JOB_STATUSES:
+        raise DomainError(409, "This job is no longer queued or running.")
+    now = utc_now()
+    silent = (now - job.updated_at).total_seconds()
+    threshold = settings.job_running_stale_seconds
+    if job.status == JobStatus.RUNNING and silent < threshold:
+        raise DomainError(
+            409,
+            "A running job can be marked abandoned only after "
+            f"{threshold // 60} minutes without progress; its last progress "
+            f"report was {int(silent // 60)} minutes ago.",
+        )
+    queued = job.status == JobStatus.QUEUED
+    action = "cancel" if queued else "abandon"
+    message = (
+        "Cancelled while queued; no worker had started it. Retry to queue it again."
+        if queued
+        else f"Marked abandoned after {int(silent // 60)} minutes without progress. "
+        "Partial outputs were not published. Retry to run it again."
+    )
+    previous = job.status, job.attempt, job.updated_at
+    details = {
+        "stage": job.current_stage,
+        "progress_percent": job.progress_percent,
+        "last_update": job.updated_at.isoformat(),
+        "silent_seconds": round(silent, 1),
+        "stale_after_seconds": settings.job_queued_stale_seconds
+        if queued
+        else threshold,
+    }
+    result = session.execute(
+        update(ProcessingJob)
+        .where(
+            ProcessingJob.id == job_id,
+            ProcessingJob.attempt == previous[1],
+            ProcessingJob.status == previous[0],
+            ProcessingJob.updated_at == previous[2],
+        )
+        .values(
+            status=JobStatus.CANCELLED,
+            current_stage="cancelled" if queued else "abandoned",
+            finished_at=now,
+            updated_at=now,
+            error_message=message,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        session.rollback()
+        raise DomainError(
+            409, "The job changed while it was being cancelled. Refresh and try again."
+        )
+    session.add(
+        ProcessingJobEvent(
+            job_id=job_id,
+            match_id=match_id,
+            attempt=previous[1],
+            action=action,
+            from_status=previous[0],
+            to_status=JobStatus.CANCELLED,
+            reason=data.reason,
+            details=details,
+            actor_user_id=user.id,
+        )
+    )
+    rq_job_id = job.rq_job_id
+    session.commit()
+    logger.info(
+        "Processing job %s attempt %s %s by user %s",
+        job_id,
+        previous[1],
+        "cancelled" if queued else "marked abandoned",
+        user.id,
+    )
+    if rq_job_id is not None:
+        try:
+            queue.discard(rq_job_id)
+        except Exception:
+            logger.warning(
+                "Could not remove processing job %s from the queue; a worker that "
+                "receives it will skip it",
+                job_id,
+                exc_info=True,
+            )
+    session.expire_all()
+    return session.get(ProcessingJob, job_id)
+
+
+def job_events(session: Session, user: User, job_id: int) -> list[ProcessingJobEvent]:
+    get_job(session, user, job_id)
+    return list(
+        session.scalars(
+            select(ProcessingJobEvent)
+            .where(ProcessingJobEvent.job_id == job_id)
+            .order_by(ProcessingJobEvent.created_at, ProcessingJobEvent.id)
+        )
+    )

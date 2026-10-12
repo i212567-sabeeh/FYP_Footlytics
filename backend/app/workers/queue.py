@@ -6,7 +6,10 @@ from fastapi import Depends, Request
 from redis import Redis
 from redis.exceptions import RedisError
 from rq import Queue
-from rq.job import Callback
+from rq.command import send_stop_job_command
+from rq.exceptions import NoSuchJobError
+from rq.job import Callback, Job
+from rq.job import JobStatus as RQJobStatus
 from rq.serializers import JSONSerializer
 
 from app.core.config import Settings
@@ -52,6 +55,8 @@ class JobQueue(Protocol):
     def enqueue_player_analytics(
         self, job_id: int, attempt: int, rq_job_id: str
     ) -> None: ...
+
+    def discard(self, rq_job_id: str) -> None: ...
 
 
 def redis_connection(settings: Settings) -> Redis:
@@ -177,6 +182,25 @@ class RQJobQueue:
             rq_job_id,
             self.settings.detection_job_timeout_seconds,
         )
+
+    def discard(self, rq_job_id: str) -> None:
+        """Best effort after a database cancellation: drop or stop the RQ job.
+
+        The database state is authoritative; a worker that still receives the job
+        skips it because its conditional claim no longer matches.
+        """
+        try:
+            job = Job.fetch(
+                rq_job_id, connection=self.connection, serializer=JSONSerializer
+            )
+            if job.get_status() == RQJobStatus.STARTED:
+                send_stop_job_command(self.connection, rq_job_id, JSONSerializer)
+            else:
+                job.cancel()
+        except NoSuchJobError:
+            return
+        except RedisError as error:
+            raise QueueUnavailable("The processing queue is unavailable") from error
 
     def _enqueue(
         self, task: str, job_id: int, attempt: int, rq_job_id: str, timeout: int

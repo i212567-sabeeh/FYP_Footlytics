@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { StatusBadge } from '../../components/StatusBadge'
 import { ApiError, apiRequest } from '../../api/client'
 import { jobsKey } from '../media/api'
+import { JobHealthNotice } from '../media/JobHealthNotice'
 import { isActiveJob, JOB_LABELS, JOB_STATUS_LABELS, type ProcessingJob } from '../media/types'
 import type { Availability } from './results'
 import { AvailabilityBadge, Note } from './ResultState'
@@ -36,8 +37,10 @@ export function AnalyticsJobs({ matchId, jobs, canManage, trajectoriesReady, ass
     {trajectoriesReady && !assignmentsReady && <Note icon={TriangleAlert} tone="amber">Current team assignments are required before team tactical analytics. Complete team classification first.</Note>}
     {!canManage && <Note icon={Lock}>Read-only analytics. Generating results requires an editable match and an Admin, Coach or Analyst role.</Note>}
     {error && <p className="mt-3 break-words text-sm text-red-300" role="alert">{error}</p>}
-    {jobs.filter((job) => isActiveJob(job) && !JOBS.some(([type]) => type === job.job_type)).map((job) => <p key={job.id} className="mt-4 text-sm text-sky-200" role="status">
-      {JOB_LABELS[job.job_type]} is {JOB_STATUS_LABELS[job.status].toLowerCase()} · {job.current_stage?.replaceAll('_', ' ')} · {job.progress_percent}%</p>)}
+    {jobs.filter((job) => isActiveJob(job) && !JOBS.some(([type]) => type === job.job_type)).map((job) => <div key={job.id} className="mt-4">
+      <p className="text-sm text-sky-200" role="status">
+        {JOB_LABELS[job.job_type]} is {JOB_STATUS_LABELS[job.status].toLowerCase()} · {job.current_stage?.replaceAll('_', ' ')} · {job.progress_percent}%</p>
+      <JobHealthNotice job={job} matchId={matchId} canManage={canManage} /></div>)}
     <div className="mt-5 grid gap-4 md:grid-cols-2">{JOBS.map(([type, Icon]) => {
       const latest = jobs.find((job) => job.job_type === type)
       const disabled = active || action.isPending || !trajectoriesReady || (type === 'team_tactical_analytics' && !assignmentsReady)
@@ -50,7 +53,8 @@ export function AnalyticsJobs({ matchId, jobs, canManage, trajectoriesReady, ass
           <p className="tabular-nums text-slate-400">Job #{latest.id} · {latest.progress_percent}% · Retries: {latest.retry_count}</p>
           <p>Stage: {latest.current_stage?.replaceAll('_', ' ') || 'Not started'}</p>
           {isActiveJob(latest) && <progress aria-label={`${JOB_LABELS[type]} progress`} className="progress-bar mt-1" max={100} value={latest.progress_percent} />}
-          {latest.error_message && <p className="break-words text-red-300">{latest.error_message}</p>}
+          <JobHealthNotice job={latest} matchId={matchId} canManage={canManage} />
+          {latest.error_message && <p className={`break-words ${latest.status === 'cancelled' ? 'text-slate-300' : 'text-red-300'}`}>{latest.error_message}</p>}
           {latest.warning_message && <p className="break-words text-amber-200">{latest.warning_message}</p>}
         </div> : <p className="mt-3 text-sm text-slate-400">No recent {JOB_LABELS[type].toLowerCase()} job.</p>}
         <p className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4 text-xs text-slate-400">Current output <AvailabilityBadge state={outputs[type]} /></p>

@@ -35,6 +35,7 @@ def test_migration_round_trip_and_model_consistency(engine: Engine) -> None:
             "track_team_assignments",
             "signup_requests",
             "team_color_sets",
+            "processing_job_events",
         }
         assert connection.scalar(text("SELECT count(*) FROM roles")) == 5
         command.check(config)

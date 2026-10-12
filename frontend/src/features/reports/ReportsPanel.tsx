@@ -6,6 +6,7 @@ import { jobVersion } from '../analytics/api'
 import type { Availability } from '../analytics/results'
 import { AvailabilityBadge, Note } from '../analytics/ResultState'
 import { jobsKey } from '../media/api'
+import { JobHealthNotice } from '../media/JobHealthNotice'
 import { isActiveJob, type ProcessingJob } from '../media/types'
 import { downloadReportFile, reportKey, type DownloadKind, type ReportStatus } from './api'
 
@@ -61,7 +62,8 @@ export function ReportsPanel({ matchId, version, jobs, canManage, playersReady, 
           <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-slate-300">Latest generation · Job #{latest.id}</span><StatusBadge status={latest.status} /></div>
           <p className="mt-2 tabular-nums text-slate-400">{latest.current_stage?.replaceAll('_', ' ') || 'Queued'} · {latest.progress_percent}%</p>
           {isActiveJob(latest) && <progress className="progress-bar mt-2" aria-label="PDF report progress" value={latest.progress_percent} max={100} />}
-          {latest.error_message && <p className="mt-2 break-words text-red-300">{latest.error_message}</p>}
+          <JobHealthNotice job={latest} matchId={matchId} canManage={canManage} />
+          {latest.error_message && <p className={`mt-2 break-words ${latest.status === 'cancelled' ? 'text-slate-300' : 'text-red-300'}`}>{latest.error_message}</p>}
           {latest.warning_message && <p className="mt-2 break-words text-amber-200">{latest.warning_message}</p>}
         </div>}
         <div className="mt-auto flex flex-wrap gap-2 pt-5">

@@ -7,6 +7,7 @@ import { availabilityOf } from '../analytics/results'
 import { AvailabilityBadge, Note } from '../analytics/ResultState'
 import { ErrorMessage, QueryState } from '../football/ui'
 import { mediaKey } from '../media/api'
+import { JobHealthNotice } from '../media/JobHealthNotice'
 import { isActiveJob, type ProcessingJob } from '../media/types'
 import { FramePreview } from './FramePreview'
 import type { ReviewKind, ReviewSummary } from './types'
@@ -87,7 +88,8 @@ export function ReviewPanel({ matchId, videoId, kind, query, latest, canManage, 
           disabled={!canRun || action.isPending} onClick={() => action.mutate(latest.id)}><RotateCw aria-hidden="true" className="size-3.5" />Retry</button>}
       </div>
       {isActiveJob(latest) && <progress className="progress-bar mt-3" max={100} value={latest.progress_percent} aria-label={`${copy.title} progress`} />}
-      {latest.error_message && <p className="mt-2 break-words text-red-300">{latest.error_message}</p>}
+      <JobHealthNotice job={latest} matchId={matchId} canManage={canManage} />
+      {latest.error_message && <p className={`mt-2 break-words ${latest.status === 'cancelled' ? 'text-slate-300' : 'text-red-300'}`}>{latest.error_message}</p>}
       {latest.warning_message && <p className="mt-2 break-words text-amber-200">{latest.warning_message}</p>}
     </div>}
     {prerequisite && <Note icon={Info}>{prerequisite}</Note>}

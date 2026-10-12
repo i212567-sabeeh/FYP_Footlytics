@@ -35,6 +35,18 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   completed_with_warnings: 'Completed with warnings', failed: 'Failed', cancelled: 'Cancelled',
 }
 
+/** Backend assessment of an active job; stable between polls (elapsed time is
+ * derived here from `waiting_since`). */
+export interface JobHealth {
+  state: 'ok' | 'delayed' | 'stale'
+  reason: 'no_worker' | 'worker_busy' | 'not_claimed' | 'queue_unreachable' | 'no_progress' | null
+  /** Queued: when it was (re)queued. Running: its last progress report. */
+  waiting_since: string
+  stale_after_seconds: number
+  can_cancel: boolean
+  recovery_action: 'cancel' | 'abandon' | null
+}
+
 export interface ProcessingJob {
   id: number
   match_id: number
@@ -51,6 +63,16 @@ export interface ProcessingJob {
   retry_count: number
   created_at: string
   updated_at: string
+  /** Present for queued or running jobs (absent from older API responses). */
+  health?: JobHealth | null
+}
+
+export interface SystemStatus {
+  status: 'ready' | 'degraded' | 'unavailable'
+  api: 'ok'
+  database: 'ok' | 'unavailable'
+  redis: 'ok' | 'unavailable'
+  worker: { status: 'available' | 'busy' | 'unavailable' | 'unknown'; count: number; busy: number; last_heartbeat_seconds_ago: number | null }
 }
 
 export function isActiveJob(job: ProcessingJob): boolean {

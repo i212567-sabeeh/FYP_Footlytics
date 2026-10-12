@@ -550,7 +550,7 @@ def test_populated_0011_upgrade_preserves_every_table_and_manual_overrides(
             )
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0015_team_color_prototypes"
+            == "0016_processing_job_events"
         )
         assert not connection.execute(text("PRAGMA foreign_key_check")).all()
         command.check(config)

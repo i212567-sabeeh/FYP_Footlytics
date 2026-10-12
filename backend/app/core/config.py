@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     redis_connect_timeout_seconds: float = Field(default=2, gt=0, le=30)
     rq_job_timeout_seconds: int = Field(default=120, ge=30)
     rq_result_ttl_seconds: int = Field(default=86400, ge=60)
+    # Stale-job detection (seconds). A queued job is stale after waiting this long
+    # with no worker that could take it; a running job is stale after this long
+    # without any progress update (workers report at least every few seconds).
+    # Measured from the last state change, never from total job duration.
+    job_queued_stale_seconds: int = Field(default=600, ge=30, le=86400)
+    job_running_stale_seconds: int = Field(default=900, ge=60, le=86400)
     ffprobe_path: str = "ffprobe"
     video_inspection_timeout_seconds: float = Field(default=30, gt=0, le=120)
     yolo_model: str = "yolo11n.pt"

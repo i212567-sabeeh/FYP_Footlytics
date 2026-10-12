@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { ApiError } from '../../api/client'
 import type { FootballMatch, Page } from '../football/types'
 import { mediaKey } from '../media/api'
+import { JobHealthNotice, WorkerStatusNotice } from '../media/JobHealthNotice'
 import { isActiveJob, JOB_LABELS, JOB_STATUS_LABELS, type JobType, type MatchVideo, type ProcessingJob } from '../media/types'
 import { usePipelineEvidence, useStageAction } from './api'
 import { isDone, nextAction, progressText, requirementsMet, resolvePipeline, STAGE, STAGE_GROUPS, type NextAction, type StageDefinition, type StageKey, type StageState, type StageView } from './model'
@@ -80,7 +81,7 @@ function StageItem({ stage, view, views, matchId, canManage, busy, run, last }: 
 function NextStep({ next, views, matchId, canManage, busy, run }: {
   next: NextAction; views: Record<StageKey, StageView>; matchId: number; canManage: boolean; busy: boolean; run: Run
 }) {
-  let title: string, body: string, action: ReactNode = null, actionable = true
+  let title: string, body: string, action: ReactNode = null, actionable = true, notice: ReactNode = null
   switch (next.kind) {
     case 'upload':
       title = 'Upload the match video'; body = 'Every processing stage starts from the current source video.'
@@ -89,6 +90,7 @@ function NextStep({ next, views, matchId, canManage, busy, run }: {
     case 'wait':
       title = `${JOB_LABELS[next.job.job_type]} is ${JOB_STATUS_LABELS[next.job.status].toLowerCase()}`
       body = `${progressText(next.job)}. One processing job runs at a time for each match.`; actionable = false
+      notice = <JobHealthNotice job={next.job} matchId={matchId} canManage={canManage} />
       break
     case 'calibrate':
       title = next.stale ? 'Recalibrate the pitch' : 'Calibrate the pitch'
@@ -122,6 +124,7 @@ function NextStep({ next, views, matchId, canManage, busy, run }: {
       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-400">Next step</p>
       <p className="mt-1 font-semibold text-slate-50">{title}</p>
       <p className="mt-1 break-words text-sm text-slate-400">{body}</p>
+      {notice}
       {actionable && !canManage && <p className="mt-2 text-xs text-slate-500">{READ_ONLY}</p>}
     </div>
     {canManage && action && <div className="shrink-0">{action}</div>}
@@ -159,6 +162,7 @@ export function PipelineTracker({ match, video, jobs, preparation, canManage }: 
         <RefreshCw aria-hidden="true" className="size-4" />Refresh pipeline</button>
     </div>
     {jobs.error && <p className="mt-4 text-sm text-slate-400">Job status could not be loaded, so stage states are unavailable.</p>}
+    <WorkerStatusNotice />
     <NextStep next={next} views={views} matchId={match.id} canManage={canManage} busy={busy} run={run} />
     {error && <p role="alert" className="mt-3 break-words text-sm text-red-300">{error}</p>}
     <div className="mt-6 grid gap-4 lg:grid-cols-2">
