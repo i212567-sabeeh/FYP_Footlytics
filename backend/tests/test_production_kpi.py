@@ -11,13 +11,16 @@ from app.core.config import Settings
 from app.evaluation.production_kpi import (
     MatchedRun,
     MovementWindow,
+    break_source,
     compare_runs,
     coverage_summary,
     error_summary,
     event_identity,
     identity_coverage,
+    identity_transitions,
     integrate_speed,
     lifespan_summary,
+    longest_absence,
     match_boxes,
     match_events,
     match_points,
@@ -30,6 +33,7 @@ from app.evaluation.production_kpi import (
     run_kpis,
     summarize,
     track_lifespans,
+    transition_summary,
     window_pairs,
 )
 from app.schemas.trajectories import TrajectorySummary
@@ -188,6 +192,76 @@ def test_identity_coverage_rejects_double_matches_and_unknown_identities():
         identity_coverage({1: 5}, [(0, 1, 7), (0, 1, 8)])
     with pytest.raises(ValueError):
         identity_coverage({1: 5}, [(0, 2, 7)])
+
+
+def test_identity_transitions_classify_timing_and_the_tracks_involved():
+    # Stride 5 and 30 frames of lost-track memory. Identity 1 is taken over by
+    # track 9 (reported since frame 0) at the next processed frame, then appears
+    # on a newly reported track after a 40-frame gap; identity 2 after 30 frames.
+    matches = [(0, 1, 7), (5, 1, 7), (10, 1, 9), (50, 1, 11), (55, 1, 11)]
+    matches += [(0, 2, 8), (30, 2, 12)]
+    spans = {7: (0, 40), 8: (0, 0), 9: (0, 60), 11: (50, 55), 12: (30, 30)}
+    first, second, third = identity_transitions(
+        matches, spans, stride=5, buffer_frames=30
+    )
+    assert (first.reference_id, first.previous_track, first.track) == (1, 7, 9)
+    assert first.timing == "next_processed_frame"
+    assert not first.new_track and first.previous_track_continued
+    assert second.timing == "beyond_track_buffer"
+    assert second.new_track and second.previous_track_continued
+    assert (third.reference_id, third.timing) == (2, "within_track_buffer")
+    assert third.new_track and not third.previous_track_continued
+    summary = transition_summary([first, second, third], [1, 2, 3], fps=25.0)
+    assert summary["transitions"] == 3
+    assert (
+        summary["per_reference_identity"]["min"],
+        summary["per_reference_identity"]["max"],
+    ) == (0, 2)
+    assert summary["timing_percent"] == pytest.approx(
+        dict.fromkeys(
+            ("next_processed_frame", "within_track_buffer", "beyond_track_buffer"),
+            100 / 3,
+        )
+    )
+    assert summary["to_new_track_percent"] == pytest.approx(200 / 3)
+    assert summary["to_existing_track_percent"] == pytest.approx(100 / 3)
+    assert summary["previous_track_continued_percent"] == pytest.approx(200 / 3)
+    assert summary["gap_seconds"]["max"] == pytest.approx(1.6)
+
+
+def test_break_source_separates_detector_absence_from_association_failures():
+    # Tracker memory of 2 updates: a 3-update detection gap removes the track.
+    assert longest_absence([True, False, False, True, False]) == 2
+    assert break_source([True, False, False, False, True], 2, False, False) == (
+        "A_detector_absence_beyond_memory",
+        "A_detector_absence_beyond_memory",
+    )
+    assert break_source([True, False, False], 2, False, False)[0] == (
+        "C_short_detection_gap_within_memory"
+    )
+    # Detections at every frame in between (or no frame in between at all).
+    for between in ([True, True], []):
+        assert break_source(between, 2, False, False)[0] == (
+            "B_association_failed_with_continuous_detections"
+        )
+    assert break_source([], 2, False, True)[0] == "E_previous_track_still_near_player"
+    # The far-side region takes precedence; the mechanism is kept alongside.
+    assert break_source([False] * 5, 2, True, False) == (
+        "D_far_side_region",
+        "A_detector_absence_beyond_memory",
+    )
+    with pytest.raises(ValueError):
+        break_source([], 0, False, False)
+
+
+def test_identity_transitions_reject_double_matches_and_bad_parameters():
+    with pytest.raises(ValueError):
+        identity_transitions([(0, 1, 7), (0, 1, 8)], {7: (0, 0), 8: (0, 0)}, 5, 30)
+    with pytest.raises(ValueError):
+        identity_transitions([], {}, 0, 30)
+    assert transition_summary([], [1], fps=25.0)["timing_percent"] == dict.fromkeys(
+        ("next_processed_frame", "within_track_buffer", "beyond_track_buffer")
+    )
 
 
 @pytest.mark.parametrize(

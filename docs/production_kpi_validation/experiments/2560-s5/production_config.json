@@ -1,0 +1,264 @@
+{
+  "generated_at": "2026-10-13T09:27:32.282228+00:00",
+  "code_revision": "4b8c7555cebcae2e467a9c9942961ed75d4ddc76",
+  "uncommitted_changes": true,
+  "authority": "Values are read from the code (app.core.config.Settings with the live .env, and the CV modules), not from documentation.",
+  "live_effective_settings": {
+    "yolo_model": "yolo11n.pt",
+    "yolo_confidence": 0.25,
+    "yolo_image_size": 640,
+    "detection_frame_stride": 1,
+    "detection_roi_enabled": true,
+    "device": "auto",
+    "track_high_thresh": 0.25,
+    "track_low_thresh": 0.1,
+    "track_match_thresh": 0.8,
+    "track_buffer": 30,
+    "trajectory_max_plausible_speed_mps": 12.0,
+    "trajectory_max_gap_seconds": 2.0,
+    "pitch_boundary_tolerance_metres": 1.0,
+    "trajectory_smoothing_window": 3,
+    "trajectory_smoothing_max_shift_metres": 0.5,
+    "player_speed_window_seconds": 0.2,
+    "player_peak_speed_window_seconds": 1.0,
+    "player_sprint_speed_threshold_mps": 7.0,
+    "player_sprint_min_duration_seconds": 1.0,
+    "player_heatmap_bins_x": 20,
+    "player_heatmap_bins_y": 12,
+    "detection_candidate_confidence": 0.1,
+    "device_resolved": "cpu"
+  },
+  "env_overrides_of_code_defaults": {},
+  "fixed_in_code": {
+    "detection": {
+      "model": "Ultralytics YOLO object-detection weights (app.cv.detector)",
+      "classes": "person only (the model's single 'person' class)",
+      "inference_floor": "min(YOLO_CONFIDENCE, TRACK_LOW_THRESH); boxes below YOLO_CONFIDENCE are kept only as ByteTrack candidates",
+      "reported_detection": "confidence >= YOLO_CONFIDENCE",
+      "nms": "Ultralytics predict defaults (IoU 0.7, at most 300 boxes)",
+      "box_output": "original-image pixels, clipped at the image edges",
+      "roi": "box bottom-centre inside the calibrated four-corner pitch polygon, 2 px tolerance (app.cv.roi)",
+      "frame_sampling": "every DETECTION_FRAME_STRIDE-th decoded frame"
+    },
+    "tracking": {
+      "tracker": "Ultralytics BYTETracker with a per-match ID counter (app.cv.tracker)",
+      "new_track_thresh": "TRACK_HIGH_THRESH",
+      "fuse_score": true,
+      "track_buffer_updates": "max(1, TRACK_BUFFER // DETECTION_FRAME_STRIDE)",
+      "update_rate": "one update per sampled frame (source FPS / stride)"
+    },
+    "coordinates": {
+      "ground_point": "box bottom centre ((x1 + x2) / 2, y2)",
+      "transform": "saved 3x3 homography, calibration-image pixels to metres",
+      "axes": "corner origin; x along the length, y across the width towards the camera-side touchline",
+      "inside_pitch_tolerance_metres": 1e-06
+    },
+    "trajectory_cleaning": {
+      "method": "neighbor_filter_time_residual_median_v1",
+      "boundary": "inside / near_boundary within PITCH_BOUNDARY_TOLERANCE_METRES (usable, never clamped) / outside (rejected)",
+      "isolated_jump": "rejected when both adjacent steps exceed the plausible speed but the neighbours agree with each other",
+      "segments": "persistent jumps and gaps over TRAJECTORY_MAX_GAP_SECONDS start a new segment",
+      "smoothing": "median residual from a time-linear baseline over TRAJECTORY_SMOOTHING_WINDOW points, half step, capped",
+      "interpolation": "none"
+    },
+    "analytics": {
+      "movement_windows": "minimum_time_windows_v2: windows of at least PLAYER_SPEED_WINDOW_SECONDS inside continuous usable runs",
+      "distance": "sum of window displacements of cleaned positions",
+      "average_speed": "distance / active duration",
+      "peak_speed": "sustained_window_mean_v1: highest mean speed over spans of at least PLAYER_PEAK_SPEED_WINDOW_SECONDS",
+      "sprint": "union of overlapping spans with mean speed >= the threshold, trimmed to qualifying windows, lasting >= the minimum duration",
+      "sprint_eligibility": "a continuous run of at least max(peak window, minimum sprint duration)",
+      "short_fragment_seconds": 15.0,
+      "low_coverage_percent": 20.0
+    }
+  },
+  "evaluated_production_run": {
+    "match_id": 5,
+    "video": {
+      "file": "128058-first-half-00m00s-05m00s-corrected.mp4",
+      "sha256": "06dcd55de0899d9c287a4ad1247137d0dffeef714291e1192032ab99265e0f9d",
+      "size": [
+        4096,
+        734
+      ],
+      "fps": 25.0,
+      "frames": 7500,
+      "duration_seconds": 300.0
+    },
+    "detection_job": {
+      "id": 16,
+      "summary": {
+        "processed_frames": 1500,
+        "decoded_frames": 7500,
+        "total_detections": 17198,
+        "timestamp_fallback_frames": 0,
+        "low_confidence_detections": 8697,
+        "average_detections_per_processed_frame": 11.4653,
+        "frame_stride": 5,
+        "frame_width": 4096,
+        "frame_height": 734,
+        "model": "yolo11n.pt",
+        "device": "cpu",
+        "confidence_threshold": 0.25,
+        "candidate_confidence_threshold": 0.1,
+        "inference_image_size": 2560,
+        "roi_filter_applied": true,
+        "roi_skip_reason": null,
+        "calibration_id": 3,
+        "calibration_updated_at": "2026-10-09T02:59:07.691902+00:00",
+        "artifact_format": "csv"
+      }
+    },
+    "tracking_job": {
+      "id": 17,
+      "summary": {
+        "processed_frames": 1500,
+        "total_detections": 17198,
+        "total_track_rows": 8696,
+        "unique_tracks": 771,
+        "low_confidence_detections": 8697,
+        "frame_stride": 5,
+        "frame_width": 4096,
+        "frame_height": 734,
+        "detection_job_id": 16,
+        "detection_attempt": 0,
+        "tracker": "bytetrack",
+        "artifact_format": "csv",
+        "track_high_thresh": 0.25,
+        "track_low_thresh": 0.1,
+        "track_match_thresh": 0.8,
+        "track_buffer": 30,
+        "track_buffer_updates": 6,
+        "track_buffer_seconds": 1.2,
+        "low_confidence_association": true
+      }
+    },
+    "coordinate_job": {
+      "id": 20,
+      "summary": {
+        "total_rows": 8696,
+        "valid_mapped_rows": 8696,
+        "skipped_invalid_boxes": 0,
+        "inside_pitch_rows": 8680,
+        "outside_pitch_rows": 16,
+        "unique_tracks": 771,
+        "first_frame": 0,
+        "last_frame": 7495,
+        "tracking_job_id": 17,
+        "tracking_attempt": 0,
+        "calibration_id": 3,
+        "calibration_updated_at": "2026-10-09T02:59:07.691902Z",
+        "pitch_length_metres": 105.0,
+        "pitch_width_metres": 68.0,
+        "bounds_tolerance_metres": 1e-06,
+        "coordinate_unit": "metres",
+        "x_axis": "length",
+        "y_axis": "width",
+        "method": "bbox_bottom_center_homography",
+        "artifact_format": "csv"
+      }
+    },
+    "calibration": {
+      "id": 3,
+      "image_points": [
+        {
+          "x": 1561.32,
+          "y": 258.661
+        },
+        {
+          "x": 2387.37,
+          "y": 246.051
+        },
+        {
+          "x": 3973.12,
+          "y": 446.506
+        },
+        {
+          "x": 122.88,
+          "y": 489.263
+        }
+      ],
+      "pitch_points": [
+        {
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "x": 105.0,
+          "y": 0.0
+        },
+        {
+          "x": 105.0,
+          "y": 68.0
+        },
+        {
+          "x": 0.0,
+          "y": 68.0
+        }
+      ],
+      "homography_matrix": [
+        [
+          -0.0371754,
+          -0.231892,
+          118.024
+        ],
+        [
+          -0.00586234,
+          -0.384023,
+          108.485
+        ],
+        [
+          -7.27354e-05,
+          -0.00443392,
+          1.0
+        ]
+      ],
+      "fit_residual_metres": 2.49907e-06
+    },
+    "artifacts_sha256": {
+      "detections": "dc4ed5b8bed23cb48832f9b82f42778ebc0c62c4685fbf3f62bed17fe126fef9",
+      "tracks": "528babf8398a8347c74b429c9f90b9b86ec6d675c831a124610ed08eb247e340",
+      "coordinates": "daf0faa02e469d4bba97d5800253ce6d7f28664b07f2128333bafd25acf95f85"
+    },
+    "recomputed_with_current_code": [
+      "trajectory cleaning (live settings)",
+      "track analytics (live settings)"
+    ],
+    "settings": {
+      "yolo_model": "yolo11n.pt",
+      "yolo_confidence": 0.25,
+      "detection_candidate_confidence": 0.1,
+      "yolo_image_size": 2560,
+      "detection_frame_stride": 5,
+      "detection_roi_enabled": true,
+      "device": "cpu",
+      "track_high_thresh": 0.25,
+      "track_low_thresh": 0.1,
+      "track_match_thresh": 0.8,
+      "track_buffer": 30
+    }
+  },
+  "evaluated_run_differs_from_live_defaults": {
+    "yolo_image_size": {
+      "evaluated_run": 2560,
+      "live_application": 640
+    },
+    "detection_frame_stride": {
+      "evaluated_run": 5,
+      "live_application": 1
+    }
+  },
+  "software": {
+    "python": "3.14.4",
+    "ultralytics": "8.4.170",
+    "torch": "2.14.1+cpu",
+    "cv2": "4.14.0",
+    "numpy": "2.5.2",
+    "scipy": "1.18.1",
+    "motmetrics": "1.4.0"
+  },
+  "model_weights": {
+    "path": "storage/models/yolo11n.pt",
+    "sha256": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1"
+  }
+}

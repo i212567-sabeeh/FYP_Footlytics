@@ -229,10 +229,24 @@ def extract_provider(prefix: Path, half: str, last_frame: int, target: Path) -> 
 
 
 def fetch_whole(secret: str, remote: str, target: Path, expected: dict) -> dict:
-    with request(f"{BASE}/{urllib.parse.quote(remote)}", secret) as response:
-        data = response.read()
-    digest = hashlib.sha256(data).hexdigest()
     oid = (expected.get("lfs") or {}).get("oid")
+    # Reuse a local copy that already matches the pinned inventory.
+    if (
+        target.is_file()
+        and target.stat().st_size == expected["size"]
+        and (not oid or sha256(target) == oid)
+    ):
+        return {"remote": remote, "bytes": expected["size"], "publisher_sha256": oid}
+    for attempt in range(ATTEMPTS):
+        try:
+            with request(f"{BASE}/{urllib.parse.quote(remote)}", secret) as response:
+                data = response.read()
+            break
+        except (TimeoutError, urllib.error.URLError, ConnectionError) as error:
+            if attempt == ATTEMPTS - 1:
+                raise SystemExit(f"{remote}: download failed ({error})") from None
+            time.sleep(min(2**attempt, 30))
+    digest = hashlib.sha256(data).hexdigest()
     if len(data) != expected["size"] or (oid and digest != oid):
         raise SystemExit(f"{remote} does not match the pinned release inventory")
     target.write_bytes(data)

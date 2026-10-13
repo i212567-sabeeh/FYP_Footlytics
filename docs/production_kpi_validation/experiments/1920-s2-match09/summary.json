@@ -1,0 +1,1226 @@
+{
+  "generated_at": "2026-10-13T09:43:38.178462+00:00",
+  "code_revision": "4b8c7555cebcae2e467a9c9942961ed75d4ddc76",
+  "evaluation": {
+    "run": "1920-s2-match09",
+    "source": "experiment",
+    "frame_stride": 2,
+    "processed_frames": 3750,
+    "eval_step_frames": 10,
+    "evaluated_frames": 750,
+    "raw_start_frame": 0,
+    "note": "Detection, tracking, coverage and positions are scored on the evaluated frames (the common grid); native_processed_frames repeats detection, tracking and coverage on every processed frame. Track lifespans and counts, detection-to-track assignment, identity transitions, movement and sprints always use every processed frame."
+  },
+  "dataset": {
+    "name": "SoccerTrack v2 (CC BY 4.0), release v1.2",
+    "match": "128058 (M8), University of Tsukuba B1 vs B2, first half",
+    "evaluated_frames": "clip frames 0-7499 (raw frames 0-7499), every 10th frame: 750 frames, 300 s",
+    "reference_identities": 22,
+    "reference_player_instances": 16500,
+    "curated_overlap": "155 evaluated frames (clip frames 5950-7490), 3410 curated boxes",
+    "position_rounding_metres": [
+      1.05,
+      0.68
+    ],
+    "manifest": {
+      "dataset": "SoccerTrack v2",
+      "repository": "atomscott/soccertrack-v2",
+      "revision": "325bd4c57ee8e135ab652f3921d274526ada496b",
+      "release": "v1.2",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-10-12T22:29:47.575412+00:00",
+      "match": "128058",
+      "half": "1st",
+      "requested_last_gsr_frame": 7510,
+      "gsr": {
+        "remote": "gsr/128058/128058_1st.json",
+        "bytes_read": 335544320,
+        "frames": [
+          1,
+          7510
+        ],
+        "frame_count": 7510,
+        "rows": 165220,
+        "file": "gsr_128058_1st_frames_1-7510.csv",
+        "sha256": "90239ee5b8b7798d5b00a3227a956013d09e0d5ccab2e4c59d13166d9a5d408b",
+        "source_bytes": 2753548958,
+        "source_lfs_sha256": "a064a1da139537d45fc861ac5dc9ae70459992a9f2fee1fd73722dd11b223de7"
+      },
+      "provider": {
+        "remote": "raw/128058/128058_tracker_box_data.xml",
+        "bytes_read": 33554432,
+        "provider_frames": [
+          251,
+          8361
+        ],
+        "frame_count": 8111,
+        "rows": 178442,
+        "file": "provider_128058_1st_tracking.csv",
+        "sha256": "63a2b98667d495350b68fe22f19c898253ba01db2ad80c86f7b38aa68c26fc50",
+        "source_bytes": 214784120,
+        "source_lfs_sha256": "399ba3860e4d3f9c1f30caf9ee98bb2a840febe37d50aa587e9f9c345415a585"
+      },
+      "mot": {
+        "remote": "mot/128058.txt",
+        "bytes": 6208255,
+        "publisher_sha256": null,
+        "file": "mot_128058.txt",
+        "sha256": "7956d817930cb2e1388913ae1ae4db71f5ab873321a613e523dc3f5810c5e37d",
+        "source_bytes": 6208255,
+        "source_lfs_sha256": null
+      },
+      "notes": [
+        "gsr/raw files were read only up to bytes_read (the requested frames); source checksums refer to the whole published files.",
+        "GSR frame k is 1-based video frame k of the half (release v1.2)."
+      ]
+    }
+  },
+  "alignment": {
+    "canvas_corner_pixel_difference": 0.0,
+    "provider_offset": 276,
+    "provider_offset_scores": {
+      "273": {
+        "compared": 16522,
+        "equal_share": 0.633337
+      },
+      "274": {
+        "compared": 16522,
+        "equal_share": 0.743554
+      },
+      "275": {
+        "compared": 16522,
+        "equal_share": 0.863092
+      },
+      "276": {
+        "compared": 16522,
+        "equal_share": 1.0
+      },
+      "277": {
+        "compared": 16522,
+        "equal_share": 0.867813
+      },
+      "278": {
+        "compared": 16522,
+        "equal_share": 0.748517
+      },
+      "279": {
+        "compared": 16522,
+        "equal_share": 0.636122
+      }
+    },
+    "video_offset_recall": {
+      "-2": 0.233374,
+      "-1": 0.234594,
+      "+0": 0.236364,
+      "+1": 0.23697,
+      "+2": 0.23303
+    },
+    "mot_start_frame": 5950,
+    "mot_start_check": null,
+    "gsr_to_curated_foot_median_px_by_shift": {
+      "-3": 7.31541,
+      "-2": 7.19283,
+      "-1": 6.97541,
+      "+0": 6.98118,
+      "+1": 7.18331,
+      "+2": 7.3391,
+      "+3": 7.56766
+    }
+  },
+  "detection": {
+    "iou_curated_overlap": {
+      "available": true,
+      "clips": 1,
+      "annotated_frames": 155,
+      "ground_truth_boxes": 3410,
+      "predicted_boxes": 973,
+      "ignored_predictions": 0,
+      "tp": 872,
+      "fp": 101,
+      "fn": 2538,
+      "precision": 0.896197,
+      "recall": 0.255718,
+      "f1": 0.397901,
+      "mean_matched_iou": 0.735904,
+      "ap50": 0.24383,
+      "ap50_protocol": "All-points interpolated AP at IoU 0.50 over saved confidence-filtered predictions; not COCO mAP",
+      "reported_confidence_threshold": 0.25,
+      "excluded_tracking_candidates": 1095
+    },
+    "unmatched_reported_detections_per_frame": 0.651613,
+    "note": "Referees and assistant referees are not annotated, so their detections count as false positives: precision is a lower bound."
+  },
+  "tracking": {
+    "iou_curated_overlap": {
+      "available": true,
+      "idf1": 0.150784,
+      "mota": 0.184457,
+      "motp": 0.268566,
+      "num_switches": 78,
+      "num_false_positives": 77,
+      "num_misses": 2626,
+      "num_fragmentations": 113,
+      "mostly_tracked": 0,
+      "mostly_lost": 13,
+      "num_frames": 155,
+      "num_objects": 3410,
+      "num_predictions": 861,
+      "num_unique_objects": 22,
+      "motp_units": "mean IoU distance (1-IoU); lower is better"
+    },
+    "predicted_track_ids_on_overlap": 91,
+    "foot_protocol": {
+      "threshold_px": 20.0,
+      "detection_full_window": {
+        "tp": 3806,
+        "fp": 386,
+        "fn": 12694,
+        "precision": 0.90792,
+        "recall": 0.230667,
+        "f1": 0.367872
+      },
+      "detection_overlap": {
+        "tp": 891,
+        "fp": 82,
+        "fn": 2519,
+        "precision": 0.915725,
+        "recall": 0.26129,
+        "f1": 0.406571
+      },
+      "tracking_full_window": {
+        "idf1": 0.0755122,
+        "idp": 0.1935,
+        "idr": 0.0469091,
+        "mota": 0.188727,
+        "motp": 8.28895,
+        "recall": 0.225333,
+        "precision": 0.9295,
+        "num_switches": 322,
+        "num_false_positives": 282,
+        "num_misses": 12782,
+        "num_fragmentations": 479,
+        "mostly_tracked": 0,
+        "partially_tracked": 12,
+        "mostly_lost": 10,
+        "num_frames": 750,
+        "num_objects": 16500,
+        "num_predictions": 4000,
+        "num_unique_objects": 22
+      },
+      "tracking_overlap": {
+        "idf1": 0.156872,
+        "idp": 0.389082,
+        "idr": 0.0982405,
+        "mota": 0.198827,
+        "motp": 8.50419,
+        "recall": 0.23783,
+        "precision": 0.941928,
+        "num_switches": 83,
+        "num_false_positives": 50,
+        "num_misses": 2599,
+        "num_fragmentations": 109,
+        "mostly_tracked": 1,
+        "partially_tracked": 8,
+        "mostly_lost": 13,
+        "num_frames": 155,
+        "num_objects": 3410,
+        "num_predictions": 861,
+        "num_unique_objects": 22
+      },
+      "by_area_full_window": {
+        "far_side": {
+          "reference_instances": 4613,
+          "detection_recall": 0.00151745,
+          "any_track_share": 0.000433557
+        },
+        "middle": {
+          "reference_instances": 7436,
+          "detection_recall": 0.151694,
+          "any_track_share": 0.149005
+        },
+        "near_camera": {
+          "reference_instances": 4451,
+          "detection_recall": 0.60009,
+          "any_track_share": 0.58616
+        },
+        "near_touchline": {
+          "reference_instances": 1571,
+          "detection_recall": 0.34564,
+          "any_track_share": 0.32718
+        }
+      },
+      "sensitivity_recall": {
+        "10px": 0.157939,
+        "15px": 0.209879,
+        "30px": 0.241636
+      }
+    }
+  },
+  "fragmentation": {
+    "predicted_track_ids": 332,
+    "reference_identities": 22,
+    "track_lifespan_seconds": {
+      "count": 332,
+      "mean": 4.99639,
+      "min": 0.0,
+      "p25": 1.2,
+      "median": 2.72,
+      "p75": 6.96,
+      "p90": 12.312,
+      "max": 43.36,
+      "percent_shorter_than": {
+        "2s": 39.4578,
+        "5s": 65.9639,
+        "15s": 94.5783
+      }
+    },
+    "observations_per_track": {
+      "count": 332,
+      "mean": 60.1416,
+      "min": 1.0,
+      "p25": 14.0,
+      "median": 33.5,
+      "p75": 84.25,
+      "p90": 149.8,
+      "max": 514.0
+    },
+    "reported_detections_in_a_track_percent": 76.2315,
+    "track_rows_from_low_confidence_candidates_percent": 19.6725,
+    "reference_instances_all_processed_frames_percent": {
+      "in_a_track": 22.5467,
+      "detected_not_in_a_track": 5.34909,
+      "not_detected_not_in_a_track": 72.1042
+    },
+    "identity_break_sources": {
+      "breaks": 431,
+      "percent": {
+        "A_detector_absence_beyond_memory": 26.6821,
+        "B_association_failed_with_continuous_detections": 18.0974,
+        "C_short_detection_gap_within_memory": 47.7958,
+        "D_far_side_region": 0.232019,
+        "E_previous_track_still_near_player": 7.19258
+      },
+      "counts": {
+        "A_detector_absence_beyond_memory": 115,
+        "B_association_failed_with_continuous_detections": 78,
+        "C_short_detection_gap_within_memory": 206,
+        "D_far_side_region": 1,
+        "E_previous_track_still_near_player": 31
+      },
+      "mechanism_percent_all_regions": {
+        "A_detector_absence_beyond_memory": 26.9142,
+        "B_association_failed_with_continuous_detections": 18.0974,
+        "C_short_detection_gap_within_memory": 47.7958,
+        "E_previous_track_still_near_player": 7.19258
+      },
+      "far_side_mechanism_counts": {
+        "A_detector_absence_beyond_memory": 1,
+        "B_association_failed_with_continuous_detections": 0,
+        "C_short_detection_gap_within_memory": 0,
+        "E_previous_track_still_near_player": 0
+      },
+      "mechanism_percent_reported_detections_only": {
+        "A_detector_absence_beyond_memory": 45.0116,
+        "B_association_failed_with_continuous_detections": 7.65661,
+        "C_short_detection_gap_within_memory": 40.1392,
+        "E_previous_track_still_near_player": 7.19258
+      },
+      "to_existing_track_percent_by_mechanism": {
+        "A_detector_absence_beyond_memory": 1.72414,
+        "B_association_failed_with_continuous_detections": 47.4359,
+        "C_short_detection_gap_within_memory": 14.5631,
+        "E_previous_track_still_near_player": 61.2903
+      },
+      "between_consecutive_processed_frames_percent_by_mechanism": {
+        "A_detector_absence_beyond_memory": 0.0,
+        "B_association_failed_with_continuous_detections": 34.6154,
+        "C_short_detection_gap_within_memory": 0.0,
+        "E_previous_track_still_near_player": 80.6452
+      },
+      "usable_detection": "stored detection with confidence >= 0.1 (TRACK_LOW_THRESH), foot within 20 px, one-to-one",
+      "tracker_memory_updates": 15,
+      "tracker_memory_seconds": 1.2,
+      "precedence": "D (far-side third at the break) > E (previous track still on the player) > A > C > B"
+    },
+    "reference_instances_with_two_or_more_nearby_percent": {
+      "boxes": 0.695758,
+      "boxes_isolated": 0.167273,
+      "tracks": 0.206061,
+      "tracks_isolated": 0.0230303
+    },
+    "identity_transitions": {
+      "transitions": 431,
+      "per_reference_identity": {
+        "count": 22,
+        "mean": 19.5909,
+        "min": 0.0,
+        "p25": 8.5,
+        "median": 19.0,
+        "p75": 31.0,
+        "p90": 35.8,
+        "max": 44.0
+      },
+      "timing_percent": {
+        "next_processed_frame": 12.065,
+        "within_track_buffer": 24.1299,
+        "beyond_track_buffer": 63.8051
+      },
+      "to_new_track_percent": 79.5824,
+      "to_existing_track_percent": 20.4176,
+      "previous_track_continued_percent": 33.4107,
+      "gap_seconds": {
+        "count": 431,
+        "mean": 8.71295,
+        "min": 0.08,
+        "p25": 0.64,
+        "median": 2.4,
+        "p75": 6.68,
+        "p90": 25.36,
+        "max": 222.4
+      },
+      "gap_frames_with_a_reported_detection_percent": {
+        "count": 379,
+        "mean": 23.2299,
+        "min": 0.0,
+        "p25": 5.03623,
+        "median": 15.0,
+        "p75": 33.9744,
+        "p90": 59.5,
+        "max": 100.0
+      },
+      "track_buffer_seconds": 1.2,
+      "note": "A reference player matched to a different track than at its previous matched processed frame, by the gap since then.",
+      "by_area": {
+        "far_side": {
+          "transitions": 1,
+          "next_processed_frame_percent": 0.0,
+          "within_track_buffer_percent": 0.0,
+          "beyond_track_buffer_percent": 100.0
+        },
+        "middle": {
+          "transitions": 160,
+          "next_processed_frame_percent": 3.75,
+          "within_track_buffer_percent": 14.375,
+          "beyond_track_buffer_percent": 81.875
+        },
+        "near_camera": {
+          "transitions": 270,
+          "next_processed_frame_percent": 17.037,
+          "within_track_buffer_percent": 30.0,
+          "beyond_track_buffer_percent": 52.963
+        },
+        "near_touchline": {
+          "transitions": 69,
+          "next_processed_frame_percent": 33.3333,
+          "within_track_buffer_percent": 28.9855,
+          "beyond_track_buffer_percent": 37.6812
+        }
+      }
+    }
+  },
+  "identity_coverage": {
+    "identities": 22,
+    "best_track_share_percent": {
+      "count": 22,
+      "mean": 4.64242,
+      "min": 0.133333,
+      "p25": 2.66667,
+      "median": 4.33333,
+      "p75": 5.8,
+      "p90": 8.86667,
+      "max": 13.6
+    },
+    "any_track_share_percent": {
+      "count": 22,
+      "mean": 22.5394,
+      "min": 0.133333,
+      "p25": 8.96667,
+      "median": 20.8,
+      "p75": 36.9,
+      "p90": 49.16,
+      "max": 64.4
+    },
+    "fragments_per_identity": {
+      "count": 22,
+      "mean": 16.5,
+      "min": 1.0,
+      "p25": 8.0,
+      "median": 17.0,
+      "p75": 22.75,
+      "p90": 28.9,
+      "max": 34.0
+    },
+    "total_fragments": 363
+  },
+  "native_processed_frames": {
+    "processed_frames": 3750,
+    "curated_overlap_frames": 775,
+    "detection_iou_curated_overlap": {
+      "available": true,
+      "clips": 1,
+      "annotated_frames": 775,
+      "ground_truth_boxes": 17050,
+      "predicted_boxes": 4846,
+      "ignored_predictions": 0,
+      "tp": 4387,
+      "fp": 459,
+      "fn": 12663,
+      "precision": 0.905283,
+      "recall": 0.257302,
+      "f1": 0.400712,
+      "mean_matched_iou": 0.73483,
+      "ap50": 0.245336,
+      "ap50_protocol": "All-points interpolated AP at IoU 0.50 over saved confidence-filtered predictions; not COCO mAP",
+      "reported_confidence_threshold": 0.25,
+      "excluded_tracking_candidates": 5530
+    },
+    "tracking_iou_curated_overlap": {
+      "available": true,
+      "idf1": 0.147662,
+      "mota": 0.201994,
+      "motp": 0.266915,
+      "num_switches": 101,
+      "num_false_positives": 362,
+      "num_misses": 13143,
+      "num_fragmentations": 244,
+      "mostly_tracked": 0,
+      "mostly_lost": 13,
+      "num_frames": 775,
+      "num_objects": 17050,
+      "num_predictions": 4269,
+      "num_unique_objects": 22,
+      "motp_units": "mean IoU distance (1-IoU); lower is better"
+    },
+    "foot_detection_full_window": {
+      "tp": 19162,
+      "fp": 1870,
+      "fn": 63338,
+      "precision": 0.911088,
+      "recall": 0.232267,
+      "f1": 0.370166
+    },
+    "foot_tracking_full_window": {
+      "idf1": 0.0752633,
+      "idp": 0.193119,
+      "idr": 0.0467394,
+      "mota": 0.204412,
+      "motp": 8.33899,
+      "recall": 0.225406,
+      "precision": 0.931337,
+      "num_switches": 361,
+      "num_false_positives": 1371,
+      "num_misses": 63904,
+      "num_fragmentations": 688,
+      "mostly_tracked": 0,
+      "partially_tracked": 12,
+      "mostly_lost": 10,
+      "num_frames": 3750,
+      "num_objects": 82500,
+      "num_predictions": 19967,
+      "num_unique_objects": 22
+    },
+    "identity_coverage": {
+      "identities": 22,
+      "best_track_share_percent": {
+        "count": 22,
+        "mean": 4.62545,
+        "min": 0.16,
+        "p25": 2.62667,
+        "median": 4.37333,
+        "p75": 5.86667,
+        "p90": 8.81067,
+        "max": 13.7067
+      },
+      "any_track_share_percent": {
+        "count": 22,
+        "mean": 22.5467,
+        "min": 0.16,
+        "p25": 9.22667,
+        "median": 20.5733,
+        "p75": 37.1733,
+        "p90": 49.144,
+        "max": 64.9333
+      },
+      "fragments_per_identity": {
+        "count": 22,
+        "mean": 18.9091,
+        "min": 1.0,
+        "p25": 8.25,
+        "median": 19.5,
+        "p75": 27.0,
+        "p90": 35.7,
+        "max": 37.0
+      },
+      "total_fragments": 416
+    }
+  },
+  "position_accuracy": {
+    "matched_raw": {
+      "count": 3719,
+      "mean": 1.5714,
+      "median": 1.33307,
+      "rmse": 1.93303,
+      "p90": 2.65304,
+      "max": 8.66752,
+      "x": {
+        "count": 3719,
+        "bias": 0.871611,
+        "mae": 1.04197,
+        "median_absolute": 0.937419,
+        "rmse": 1.29615,
+        "p90_absolute": 1.75718,
+        "max_absolute": 5.7436
+      },
+      "y": {
+        "count": 3719,
+        "bias": 0.554168,
+        "mae": 1.04104,
+        "median_absolute": 0.783084,
+        "rmse": 1.43408,
+        "p90_absolute": 2.27644,
+        "max_absolute": 8.59429
+      }
+    },
+    "matched_cleaned": {
+      "count": 3716,
+      "mean": 1.56502,
+      "median": 1.32779,
+      "rmse": 1.92647,
+      "p90": 2.68883,
+      "max": 8.53258,
+      "x": {
+        "count": 3716,
+        "bias": 0.871732,
+        "mae": 1.04057,
+        "median_absolute": 0.937039,
+        "rmse": 1.29424,
+        "p90_absolute": 1.75802,
+        "max_absolute": 5.72584
+      },
+      "y": {
+        "count": 3716,
+        "bias": 0.554295,
+        "mae": 1.03322,
+        "median_absolute": 0.7808,
+        "rmse": 1.42697,
+        "p90_absolute": 2.27348,
+        "max_absolute": 8.32095
+      }
+    },
+    "matched_raw_by_area": {
+      "far_side": {
+        "count": 2,
+        "mean": 6.21412,
+        "median": 6.21412,
+        "rmse": 6.28384,
+        "p90": 6.9609,
+        "max": 7.14759,
+        "x": {
+          "count": 2,
+          "bias": 2.83041,
+          "mae": 2.83041,
+          "median_absolute": 2.83041,
+          "rmse": 2.84873,
+          "p90_absolute": 3.08845,
+          "max_absolute": 3.15296
+        },
+        "y": {
+          "count": 2,
+          "bias": 5.53086,
+          "mae": 5.53086,
+          "median_absolute": 5.53086,
+          "rmse": 5.60101,
+          "p90_absolute": 6.23784,
+          "max_absolute": 6.41458
+        }
+      },
+      "middle": {
+        "count": 1108,
+        "mean": 2.29351,
+        "median": 1.75312,
+        "rmse": 2.84866,
+        "p90": 4.63607,
+        "max": 8.66752,
+        "x": {
+          "count": 1108,
+          "bias": 0.695136,
+          "mae": 1.21761,
+          "median_absolute": 0.81721,
+          "rmse": 1.68911,
+          "p90_absolute": 2.98179,
+          "max_absolute": 5.7436
+        },
+        "y": {
+          "count": 1108,
+          "bias": 0.615847,
+          "mae": 1.83392,
+          "median_absolute": 1.53534,
+          "rmse": 2.29385,
+          "p90_absolute": 3.76773,
+          "max_absolute": 8.59429
+        }
+      },
+      "near_camera": {
+        "count": 2609,
+        "mean": 1.26118,
+        "median": 1.2446,
+        "rmse": 1.36009,
+        "p90": 1.89841,
+        "max": 3.75515,
+        "x": {
+          "count": 2609,
+          "bias": 0.945055,
+          "mae": 0.966013,
+          "median_absolute": 0.971006,
+          "rmse": 1.08484,
+          "p90_absolute": 1.62055,
+          "max_absolute": 2.9045
+        },
+        "y": {
+          "count": 2609,
+          "bias": 0.524158,
+          "mae": 0.70088,
+          "median_absolute": 0.67274,
+          "rmse": 0.820332,
+          "p90_absolute": 1.2349,
+          "max_absolute": 2.99124
+        }
+      },
+      "near_touchline": {
+        "count": 514,
+        "mean": 1.36845,
+        "median": 1.37377,
+        "rmse": 1.42985,
+        "p90": 1.91289,
+        "max": 2.65632,
+        "x": {
+          "count": 514,
+          "bias": 1.07195,
+          "mae": 1.0736,
+          "median_absolute": 1.09034,
+          "rmse": 1.17132,
+          "p90_absolute": 1.68429,
+          "max_absolute": 2.12589
+        },
+        "y": {
+          "count": 514,
+          "bias": 0.753269,
+          "mae": 0.759262,
+          "median_absolute": 0.767771,
+          "rmse": 0.820047,
+          "p90_absolute": 1.14166,
+          "max_absolute": 2.04582
+        }
+      }
+    },
+    "reference_rounding_rms_metres": [
+      0.303109,
+      0.196299
+    ],
+    "reference_player_instances": 16500,
+    "matched_instances_percent": 22.5394
+  },
+  "movement": {
+    "provider_speed": {
+      "segments": 686,
+      "duration_seconds": 1422.16,
+      "segment_duration_seconds": {
+        "count": 686,
+        "mean": 2.07312,
+        "min": 0.24,
+        "p25": 0.48,
+        "median": 1.04,
+        "p75": 2.32,
+        "p90": 5.04,
+        "max": 28.4
+      },
+      "share_of_reference_time_percent": 21.5479,
+      "distance": {
+        "predicted_metres": 3298.74,
+        "reference_metres": 2748.03,
+        "pooled_relative_error_percent": 20.0401,
+        "per_segment_metres": {
+          "count": 686,
+          "bias": 0.802782,
+          "mae": 1.059,
+          "median_absolute": 0.58334,
+          "rmse": 1.7588,
+          "p90_absolute": 2.49316,
+          "max_absolute": 13.977
+        },
+        "per_segment_percent_reference_at_least_10m": {
+          "count": 76,
+          "bias": 16.9858,
+          "mae": 17.0367,
+          "median_absolute": 11.2782,
+          "rmse": 24.5634,
+          "p90_absolute": 49.1303,
+          "max_absolute": 78.9342
+        }
+      },
+      "average_speed_mps": {
+        "count": 686,
+        "bias": 0.333881,
+        "mae": 0.780976,
+        "median_absolute": 0.531051,
+        "rmse": 1.08324,
+        "p90_absolute": 1.73628,
+        "max_absolute": 4.33334
+      },
+      "peak_speed_mps": {
+        "count": 355,
+        "bias": 0.573624,
+        "mae": 0.674822,
+        "median_absolute": 0.5522,
+        "rmse": 0.864452,
+        "p90_absolute": 1.43983,
+        "max_absolute": 2.87977,
+        "segments_with_peak": 355
+      }
+    },
+    "rounded_positions": {
+      "segments": 686,
+      "duration_seconds": 1422.16,
+      "segment_duration_seconds": {
+        "count": 686,
+        "mean": 2.07312,
+        "min": 0.24,
+        "p25": 0.48,
+        "median": 1.04,
+        "p75": 2.32,
+        "p90": 5.04,
+        "max": 28.4
+      },
+      "share_of_reference_time_percent": 21.5479,
+      "distance": {
+        "predicted_metres": 3298.74,
+        "reference_metres": 3074.11,
+        "pooled_relative_error_percent": 7.30724,
+        "per_segment_metres": {
+          "count": 686,
+          "bias": 0.327453,
+          "mae": 0.945814,
+          "median_absolute": 0.610321,
+          "rmse": 1.49712,
+          "p90_absolute": 2.12866,
+          "max_absolute": 13.2423
+        },
+        "per_segment_percent_reference_at_least_10m": {
+          "count": 88,
+          "bias": 4.00223,
+          "mae": 9.72584,
+          "median_absolute": 6.23529,
+          "rmse": 15.4607,
+          "p90_absolute": 21.6971,
+          "max_absolute": 71.8055
+        }
+      },
+      "average_speed_mps": {
+        "count": 686,
+        "bias": 0.119013,
+        "mae": 0.879856,
+        "median_absolute": 0.572735,
+        "rmse": 1.2705,
+        "p90_absolute": 2.07986,
+        "max_absolute": 5.94397
+      },
+      "peak_speed_mps": {
+        "count": 355,
+        "bias": 0.140253,
+        "mae": 0.579743,
+        "median_absolute": 0.487405,
+        "rmse": 0.744667,
+        "p90_absolute": 1.13493,
+        "max_absolute": 2.85455,
+        "segments_with_peak": 355
+      }
+    },
+    "matched_share_of_production_window_time_percent": 89.1882,
+    "reference_seconds": 6600.0
+  },
+  "sprints": {
+    "provider_speed": {
+      "full_window": {
+        "predicted_events": 0,
+        "reference_events": 7,
+        "tp": 0,
+        "fp": 0,
+        "fn": 7,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "within_matched_segments": {
+        "predicted_events": 0,
+        "reference_events": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null
+      },
+      "reference_players_with_a_sprint": 6,
+      "reference_events_by_threshold_mps": {
+        "6": 19,
+        "6.5": 9,
+        "7.5": 4
+      }
+    },
+    "rounded_positions": {
+      "full_window": {
+        "predicted_events": 0,
+        "reference_events": 12,
+        "tp": 0,
+        "fp": 0,
+        "fn": 12,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "within_matched_segments": {
+        "predicted_events": 0,
+        "reference_events": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null
+      },
+      "reference_players_with_a_sprint": 8,
+      "reference_events_by_threshold_mps": {
+        "6": 36,
+        "6.5": 20,
+        "7.5": 6
+      }
+    },
+    "predicted_events": 0,
+    "predicted_events_with_an_identity": 0,
+    "reference_player_peak_mps": {
+      "provider_speed": {
+        "count": 22,
+        "mean": 6.49303,
+        "min": 4.322,
+        "p25": 6.05975,
+        "median": 6.30592,
+        "p75": 7.19192,
+        "p90": 7.7948,
+        "max": 8.4675
+      },
+      "rounded_positions": {
+        "count": 22,
+        "mean": 6.9511,
+        "min": 4.8274,
+        "p25": 6.43195,
+        "median": 6.83344,
+        "p75": 7.70945,
+        "p90": 8.23061,
+        "max": 8.92394
+      }
+    },
+    "predicted_track_peak_mps": {
+      "count": 236,
+      "mean": 3.36616,
+      "min": 0.382189,
+      "p25": 2.43339,
+      "median": 3.41268,
+      "p75": 4.29378,
+      "p90": 4.80219,
+      "max": 8.8782
+    },
+    "reference_sprint_tracking": [
+      {
+        "reference_player_id": 467318,
+        "first_frame": 4254,
+        "last_frame": 4284,
+        "duration_s": 1.2,
+        "any_track_share_percent": 0.0,
+        "longest_matched_section_s": 0.0
+      },
+      {
+        "reference_player_id": 510743,
+        "first_frame": 1974,
+        "last_frame": 2004,
+        "duration_s": 1.2,
+        "any_track_share_percent": 0.0,
+        "longest_matched_section_s": 0.0
+      },
+      {
+        "reference_player_id": 510743,
+        "first_frame": 6606,
+        "last_frame": 6660,
+        "duration_s": 2.16,
+        "any_track_share_percent": 0.0,
+        "longest_matched_section_s": 0.0
+      },
+      {
+        "reference_player_id": 510748,
+        "first_frame": 3468,
+        "last_frame": 3510,
+        "duration_s": 1.68,
+        "any_track_share_percent": 0.0,
+        "longest_matched_section_s": 0.0
+      },
+      {
+        "reference_player_id": 510764,
+        "first_frame": 3462,
+        "last_frame": 3528,
+        "duration_s": 2.64,
+        "any_track_share_percent": 14.7059,
+        "longest_matched_section_s": 0.0
+      },
+      {
+        "reference_player_id": 510766,
+        "first_frame": 1038,
+        "last_frame": 1068,
+        "duration_s": 1.2,
+        "any_track_share_percent": 0.0,
+        "longest_matched_section_s": 0.0
+      },
+      {
+        "reference_player_id": 510767,
+        "first_frame": 3480,
+        "last_frame": 3540,
+        "duration_s": 2.4,
+        "any_track_share_percent": 0.0,
+        "longest_matched_section_s": 0.0
+      }
+    ]
+  },
+  "calibration": {
+    "fit": {
+      "fit_points": 4,
+      "fit_residual_metres": 2.49907e-06,
+      "basis": "four-point homography: exact by construction, not accuracy",
+      "leave_one_out": "unavailable (needs five or more fit landmarks)"
+    },
+    "held_out_published_landmarks": {
+      "count": 61,
+      "mean": 3.57347,
+      "min": 0.150014,
+      "p25": 1.28741,
+      "median": 3.15062,
+      "p75": 4.90817,
+      "p90": 8.02015,
+      "max": 10.2739,
+      "note": "SoccerTrack's 65 annotated keypoints minus the four fit corners. Not used by the app homography, but the publisher used all 65 to fit the fisheye model that rectified the canvas, so they are only partly independent."
+    },
+    "reference_player_positions": {
+      "count": 16500,
+      "mean": 2.41881,
+      "median": 1.52194,
+      "rmse": 3.21398,
+      "p90": 5.59101,
+      "max": 12.1545,
+      "x": {
+        "count": 16500,
+        "bias": -0.107246,
+        "mae": 0.899435,
+        "median_absolute": 0.672073,
+        "rmse": 1.21747,
+        "p90_absolute": 1.95899,
+        "max_absolute": 5.20313
+      },
+      "y": {
+        "count": 16500,
+        "bias": -1.59874,
+        "mae": 2.0963,
+        "median_absolute": 1.22396,
+        "rmse": 2.97446,
+        "p90_absolute": 5.35428,
+        "max_absolute": 11.482
+      },
+      "by_area": {
+        "far_side": {
+          "count": 4613,
+          "mean": 4.88155,
+          "median": 4.66596,
+          "rmse": 5.37706,
+          "p90": 8.06484,
+          "max": 12.1545,
+          "x": {
+            "count": 4613,
+            "bias": -0.867899,
+            "mae": 1.19215,
+            "median_absolute": 0.831016,
+            "rmse": 1.61857,
+            "p90_absolute": 2.82933,
+            "max_absolute": 5.20313
+          },
+          "y": {
+            "count": 4613,
+            "bias": -4.67449,
+            "mae": 4.67543,
+            "median_absolute": 4.5426,
+            "rmse": 5.12767,
+            "p90_absolute": 7.63146,
+            "max_absolute": 11.482
+          }
+        },
+        "middle": {
+          "count": 7436,
+          "mean": 1.6397,
+          "median": 1.27897,
+          "rmse": 2.01343,
+          "p90": 3.48824,
+          "max": 6.26804,
+          "x": {
+            "count": 7436,
+            "bias": -0.181197,
+            "mae": 0.735201,
+            "median_absolute": 0.522777,
+            "rmse": 1.0331,
+            "p90_absolute": 1.66282,
+            "max_absolute": 4.38979
+          },
+          "y": {
+            "count": 7436,
+            "bias": -0.989249,
+            "mae": 1.36778,
+            "median_absolute": 1.12999,
+            "rmse": 1.72818,
+            "p90_absolute": 2.99824,
+            "max_absolute": 4.9491
+          }
+        },
+        "near_camera": {
+          "count": 4451,
+          "mean": 1.16804,
+          "median": 1.16067,
+          "rmse": 1.24692,
+          "p90": 1.73431,
+          "max": 3.12738,
+          "x": {
+            "count": 4451,
+            "bias": 0.804637,
+            "mae": 0.870446,
+            "median_absolute": 0.845336,
+            "rmse": 0.998258,
+            "p90_absolute": 1.52355,
+            "max_absolute": 2.69675
+          },
+          "y": {
+            "count": 4451,
+            "bias": 0.570718,
+            "mae": 0.640394,
+            "median_absolute": 0.61716,
+            "rmse": 0.747181,
+            "p90_absolute": 1.15871,
+            "max_absolute": 2.18653
+          }
+        },
+        "near_touchline": {
+          "count": 1571,
+          "mean": 3.89243,
+          "median": 1.77487,
+          "rmse": 5.11623,
+          "p90": 8.88964,
+          "max": 12.1545,
+          "x": {
+            "count": 1571,
+            "bias": -0.011599,
+            "mae": 1.42816,
+            "median_absolute": 1.24476,
+            "rmse": 1.74463,
+            "p90_absolute": 2.62473,
+            "max_absolute": 5.20313
+          },
+          "y": {
+            "count": 1571,
+            "bias": -2.53881,
+            "mae": 3.33761,
+            "median_absolute": 0.94488,
+            "rmse": 4.80958,
+            "p90_absolute": 8.50991,
+            "max_absolute": 11.482
+          }
+        }
+      },
+      "note": "Reference foot points (game-state boxes, rectified) mapped by the production homography against reference pitch positions: calibration plus reference box/position inconsistency, independent of the detector and tracker."
+    }
+  },
+  "recomputed_cleaning": {
+    "source_rows": 19967,
+    "usable_rows": 19934,
+    "rejected_rows": 33,
+    "outside_pitch_rows": 0,
+    "jump_outlier_rows": 33,
+    "invalid_temporal_rows": 0,
+    "interpolated_rows": 0,
+    "smoothed_rows": 18283,
+    "unique_tracks": 332,
+    "segments": 856,
+    "near_boundary_rows": 31
+  },
+  "recomputed_analytics": {
+    "source_rows": 19967,
+    "usable_rows": 19934,
+    "rejected_rows": 33,
+    "unique_tracks": 332,
+    "valid_intervals": 6177,
+    "excluded_intervals": 0,
+    "sprint_events": 0,
+    "heatmap_cells": 927,
+    "sprint_eligible_tracks": 236
+  },
+  "experiment": {
+    "overrides": {
+      "yolo_image_size": 1920,
+      "detection_frame_stride": 2,
+      "track_match_thresh": 0.9
+    },
+    "settings": {
+      "yolo_model": "storage/models/yolo11n.pt",
+      "yolo_confidence": 0.25,
+      "yolo_image_size": 1920,
+      "detection_frame_stride": 2,
+      "detection_roi_enabled": true,
+      "device": "auto",
+      "track_high_thresh": 0.25,
+      "track_low_thresh": 0.1,
+      "track_match_thresh": 0.9,
+      "track_buffer": 30,
+      "detection_candidate_confidence": 0.1
+    },
+    "weights": {
+      "path": "storage/models/yolo11n.pt",
+      "sha256": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1"
+    },
+    "video": {
+      "path": "storage/raw/matches/5/60412f5ed5774b79a6d2579cce855421.mp4",
+      "sha256": "06dcd55de0899d9c287a4ad1247137d0dffeef714291e1192032ab99265e0f9d",
+      "raw_start_frame": 0,
+      "width": 4096,
+      "height": 734,
+      "fps": 25.0,
+      "frames": 7500,
+      "duration_seconds": 300.0
+    },
+    "timings": {
+      "detection": {
+        "seconds": 501.212,
+        "cpu_seconds": 3781.24
+      },
+      "tracking": {
+        "seconds": 5.37836,
+        "cpu_seconds": 4.66793
+      },
+      "mapping": {
+        "seconds": 1.09487,
+        "cpu_seconds": 0.528115
+      }
+    },
+    "total_seconds": 508.426,
+    "peak_rss_mb": 592.449,
+    "hardware": {
+      "processor": "x86_64",
+      "logical_cpus": 16,
+      "torch_threads": 8,
+      "device": "cpu"
+    },
+    "detections_from": null,
+    "tracker_overrides": {}
+  },
+  "runtime_seconds": 14.1
+}

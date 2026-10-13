@@ -57,11 +57,15 @@ from app.cv.player_position import PITCH_TOLERANCE_METRES  # noqa: E402
 from app.cv.trajectory_pipeline import clean_coordinates  # noqa: E402
 from app.evaluation.detection import evaluate_detection  # noqa: E402
 from app.evaluation.production_kpi import (  # noqa: E402
+    BREAK_SOURCES,
+    TRANSITION_TIMINGS,
     MovementWindow,
+    break_source,
     compare_runs,
     coverage_summary,
     event_identity,
     identity_coverage,
+    identity_transitions,
     integrate_speed,
     lifespan_summary,
     match_boxes,
@@ -76,6 +80,7 @@ from app.evaluation.production_kpi import (  # noqa: E402
     run_kpis,
     summarize,
     track_lifespans,
+    transition_summary,
     window_pairs,
 )
 from app.evaluation.schemas import (  # noqa: E402
@@ -231,7 +236,62 @@ def foot(item: tuple[float, float, float, float]) -> tuple[float, float]:
     return ((item[0] + item[2]) / 2, item[3])
 
 
-def load_run(settings: Settings, match_id: int) -> SimpleNamespace:
+def load_experiment(folder: Path, settings: Settings, gsr_file: str) -> SimpleNamespace:
+    """An offline experiment (scripts/evaluation/production_pipeline_experiment.py)
+    in the same shape as the saved production run."""
+    record = json.loads((folder / "experiment.json").read_text(encoding="utf-8"))
+    storage = folder / "storage"
+    for stage in ("detection", "tracking", "coordinates"):
+        if sha256(storage / record[stage]["artifact"]) != record[stage]["sha256"]:
+            raise SystemExit(f"The experiment's {stage} artifact changed")
+    calibration, video = record["calibration"], record["video"]
+    path = Path(settings.database_url.removeprefix("sqlite:///")).resolve()
+    db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+    residual = db.execute(
+        "SELECT reprojection_error FROM pitch_calibrations WHERE id = ?",
+        (calibration["id"],),
+    ).fetchone()[0]
+    detection = record["detection"]["summary"]
+    video_path = Path(video["path"])
+    video_path = video_path if video_path.is_absolute() else ROOT / video_path
+    if sha256(video_path) != video["sha256"]:
+        raise SystemExit("The experiment video changed")
+    return SimpleNamespace(
+        name=record["name"],
+        source="experiment",
+        record=record,
+        match_id=record["match_id"],
+        detection_job=1,
+        tracking_job=2,
+        coordinate_job=3,
+        coordinate_attempt=0,
+        detection_summary=detection,
+        tracking_summary=record["tracking"]["summary"],
+        coordinate_summary=record["coordinates"]["summary"],
+        detections_path=storage / record["detection"]["artifact"],
+        tracks_path=storage / record["tracking"]["artifact"],
+        coordinates_path=storage / record["coordinates"]["artifact"],
+        video_path=video_path,
+        video_relative=video["path"],
+        video_sha256=video["sha256"],
+        video_name=video_path.name,
+        width=video["width"],
+        height=video["height"],
+        duration=float(video["duration_seconds"]),
+        decoded_frames=detection["decoded_frames"],
+        stride=detection["frame_stride"],
+        reported_confidence=detection["confidence_threshold"],
+        calibration_id=calibration["id"],
+        image_points=calibration["image_points"],
+        pitch_points=calibration["pitch_points"],
+        homography=np.array(calibration["homography_matrix"]),
+        fit_residual=float(residual),
+        raw_start=int(video["raw_start_frame"]),
+        gsr_file=gsr_file,
+    )
+
+
+def load_run(settings: Settings, match_id: int, gsr_file: str) -> SimpleNamespace:
     """The production run's saved provenance (read-only database access)."""
     path = Path(settings.database_url.removeprefix("sqlite:///")).resolve()
     db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
@@ -269,6 +329,11 @@ def load_run(settings: Settings, match_id: int) -> SimpleNamespace:
         raise SystemExit("The saved stages do not form one production run")
     storage = settings.storage_dir
     return SimpleNamespace(
+        name="production-run",
+        source="database",
+        record=None,
+        raw_start=0,
+        gsr_file=gsr_file,
         match_id=match_id,
         detection_job=detection["id"],
         tracking_job=tracking["id"],
@@ -420,7 +485,13 @@ def canvas_mapping(run: SimpleNamespace) -> SimpleNamespace:
 
 
 def load_reference(run: SimpleNamespace, mapping: SimpleNamespace) -> SimpleNamespace:
-    gsr_rows = rows(GT_DIR / GSR_FILE)
+    """Reference data keyed so that ``gsr[f + 1]`` describes clip frame f.
+
+    Clip frame f shows raw frame ``raw_start + f``, i.e. 1-based game-state
+    frame ``raw_start + f + 1``; keys are shifted by ``raw_start`` on loading.
+    """
+    shift = run.raw_start
+    gsr_rows = rows(run.gt_dir / run.gsr_file)
     extents, feet = rectify_boxes(
         np.array([box(r) for r in gsr_rows]),
         mapping.camera,
@@ -429,12 +500,15 @@ def load_reference(run: SimpleNamespace, mapping: SimpleNamespace) -> SimpleName
     )
     by_frame: dict[int, list] = defaultdict(list)
     position: dict[tuple[int, int], tuple[float, float]] = {}
+    raw_position: dict[tuple[int, int], tuple[float, float]] = {}
     players: dict[int, dict] = {}
     for row, extent, point in zip(gsr_rows, extents, feet, strict=True):
-        frame, player = int(row["frame"]), int(row["player_id"])
+        raw_frame, player = int(row["frame"]), int(row["player_id"])
+        frame = raw_frame - shift
         pitch = centre_to_corner(
             (float(row["pitch_x"]), float(row["pitch_y"])), LENGTH, WIDTH
         )
+        raw_position[(raw_frame, player)] = pitch
         by_frame[frame].append(
             SimpleNamespace(
                 player=player,
@@ -449,14 +523,14 @@ def load_reference(run: SimpleNamespace, mapping: SimpleNamespace) -> SimpleName
         )
     speed: dict[int, dict[int, float]] = defaultdict(dict)
     provider: dict[tuple[int, int], tuple[float, float]] = {}
-    for row in rows(GT_DIR / PROVIDER_FILE):
+    for row in rows(run.gt_dir / PROVIDER_FILE):
         number, player = int(row["provider_frame"]), int(row["player_id"])
         provider[(number, player)] = fraction_to_corner(
             (float(row["loc_x"]), float(row["loc_y"])), LENGTH, WIDTH
         )
         if row["speed"] != "":
-            speed[player][number - PROVIDER_OFFSET] = float(row["speed"])
-    sample = {key: value for key, value in position.items() if key[0] % 10 == 1}
+            speed[player][number - PROVIDER_OFFSET - shift] = float(row["speed"])
+    sample = {key: value for key, value in raw_position.items() if key[0] % 10 == 1}
     provider_alignment = alignment_scores(
         sample, provider, range(PROVIDER_OFFSET - 3, PROVIDER_OFFSET + 4)
     )
@@ -465,8 +539,8 @@ def load_reference(run: SimpleNamespace, mapping: SimpleNamespace) -> SimpleName
     mot_rows = []
     for line in (GT_DIR / MOT_FILE).read_text(encoding="utf-8").splitlines():
         number, identity, x, y, w, h = line.split(",")[:6]
-        frame = MOT_START + int(number)
-        if frame < run.decoded_frames:
+        frame = MOT_START + int(number) - shift
+        if 0 <= frame < run.decoded_frames:
             values = tuple(map(float, (x, y, w, h)))
             mot_rows.append((frame, int(identity), values))
     mot_extents, mot_feet = rectify_boxes(
@@ -922,16 +996,50 @@ def main() -> int:
         help="Also run the live application's detector settings (YOLO on CPU)",
     )
     parser.add_argument("--verify-mot-start", action="store_true")
+    parser.add_argument(
+        "--experiment",
+        default=None,
+        help="Score an offline experiment folder instead of the saved production run",
+    )
+    parser.add_argument(
+        "--eval-step",
+        type=int,
+        default=None,
+        help="Score detection/tracking/coverage on every Nth frame (a multiple of "
+        "the run's stride; default: the stride). Use one grid to compare strides.",
+    )
+    parser.add_argument("--gsr-file", default=GSR_FILE)
+    parser.add_argument(
+        "--gt-dir",
+        default=str(GT_DIR.relative_to(ROOT)),
+        help="Folder with the game-state, provider and manifest extracts",
+    )
+    parser.add_argument("--output", default=None, help="Summary folder")
     args = parser.parse_args()
     started = time.monotonic()
     settings = Settings()
-    run = load_run(settings, args.match_id)
+    if args.experiment:
+        folder = Path(args.experiment).resolve()
+        run = load_experiment(folder, settings, args.gsr_file)
+        output = Path(args.output) if args.output else SUMMARY_DIR / "experiments"
+        output = output / run.name if not args.output else output
+        detail = folder
+    else:
+        run = load_run(settings, args.match_id, args.gsr_file)
+        output = Path(args.output) if args.output else SUMMARY_DIR
+        detail = DETAIL_DIR
+    run.gt_dir = (ROOT / args.gt_dir).resolve()
+    eval_step = args.eval_step or run.stride
+    if eval_step % run.stride:
+        raise SystemExit("--eval-step must be a multiple of the run's frame stride")
     mapping = canvas_mapping(run)
     reference = load_reference(run, mapping)
     predictions = load_predictions(run)
     movement = recompute_movement(run, settings)
     processed = list(range(0, run.decoded_frames, run.stride))
-    overlap = [f for f in processed if f >= MOT_START]
+    evaluated = [f for f in processed if f % eval_step == 0]
+    evaluated_set = set(evaluated)
+    overlap = [f for f in evaluated if reference.mot.get(f)]
     detections, tracks = predictions.detections, predictions.tracks
     confidence = run.reported_confidence
 
@@ -954,13 +1062,13 @@ def main() -> int:
     foot_protocol = {
         "threshold_px": FOOT_THRESHOLD_PX,
         "detection_full_window": point_detection_counts(
-            processed, gt_feet, reported_feet, FOOT_THRESHOLD_PX
+            evaluated, gt_feet, reported_feet, FOOT_THRESHOLD_PX
         ),
         "detection_overlap": point_detection_counts(
             overlap, gt_feet, reported_feet, FOOT_THRESHOLD_PX
         ),
         "tracking_full_window": point_tracking_metrics(
-            processed, gt_identities, track_feet, FOOT_THRESHOLD_PX
+            evaluated, gt_identities, track_feet, FOOT_THRESHOLD_PX
         ),
         "tracking_overlap": point_tracking_metrics(
             overlap, gt_identities, track_feet, FOOT_THRESHOLD_PX
@@ -968,7 +1076,7 @@ def main() -> int:
         "by_area_full_window": None,  # filled once tracks are associated below
         "sensitivity_recall": {
             f"{threshold:g}px": point_detection_counts(
-                processed, gt_feet, reported_feet, threshold
+                evaluated, gt_feet, reported_feet, threshold
             )["recall"]
             for threshold in (10.0, 15.0, 30.0)
         },
@@ -990,14 +1098,195 @@ def main() -> int:
     )
     overlap_tracks = {t.track for f in overlap for t in tracks[f]}
 
-    # Identity association (full window) and coverage.
-    pairs = associate(processed, reference, tracks)
-    identity = {(f, track): player for f, player, track, _ in pairs}
-    visible = Counter(g.player for f in processed for g in reference.gsr[f + 1])
+    # Identity association at every processed frame (movement needs it at window
+    # endpoints); coverage and positions are scored on the evaluated frames.
+    pairs_all = associate(processed, reference, tracks)
+    pairs = [p for p in pairs_all if p[0] in evaluated_set]
+    identity = {(f, track): player for f, player, track, _ in pairs_all}
+    visible = Counter(g.player for f in evaluated for g in reference.gsr[f + 1])
+    visible_all = Counter(g.player for f in processed for g in reference.gsr[f + 1])
     coverage = identity_coverage(visible, [(f, p, t) for f, p, t, _ in pairs])
     foot_protocol["by_area_full_window"] = recall_by_area(
-        processed, reference, reported_feet, pairs
+        evaluated, reference, reported_feet, pairs
     )
+
+    # The same detection, tracking and coverage measures on every processed frame
+    # of this run (its native sampling), so a denser run is not judged only after
+    # subsampling to the common grid.
+    overlap_native = [f for f in processed if reference.mot.get(f)]
+    native_data = clip_data(run, overlap_native, reference.mot, detections, tracks)
+    native = {
+        "processed_frames": len(processed),
+        "curated_overlap_frames": len(overlap_native),
+        "detection_iou_curated_overlap": evaluate_detection(
+            [native_data], IOU_THRESHOLD, confidence
+        ),
+        "tracking_iou_curated_overlap": evaluate_tracking([native_data], IOU_THRESHOLD)[
+            0
+        ],
+        "foot_detection_full_window": point_detection_counts(
+            processed, gt_feet, reported_feet, FOOT_THRESHOLD_PX
+        ),
+        "foot_tracking_full_window": point_tracking_metrics(
+            processed, gt_identities, track_feet, FOOT_THRESHOLD_PX
+        ),
+        "identity_coverage": coverage_summary(
+            identity_coverage(visible_all, [(f, p, t) for f, p, t, _ in pairs_all])
+        ),
+    }
+
+    # How each reference player passes from one track to another (all processed
+    # frames), against the tracker's nominal lost-track memory.
+    spans: dict[int, tuple[int, int]] = {}
+    for f in processed:
+        for item in tracks[f]:
+            spans[item.track] = (spans.get(item.track, (f, f))[0], f)
+    buffer_seconds = run.tracking_summary.get("track_buffer_seconds") or (
+        max(1, run.tracking_summary["track_buffer"] // run.stride) * run.stride / FPS
+    )
+    transitions = identity_transitions(
+        [(f, p, t) for f, p, t, _ in pairs_all],
+        spans,
+        run.stride,
+        round(buffer_seconds * FPS),
+    )
+    transitions_by_area: dict[str, Counter] = defaultdict(Counter)
+    for item in transitions:
+        truth = reference.position[(item.frame + 1, item.reference_id)]
+        for area in pitch_areas(truth, LENGTH, WIDTH):
+            transitions_by_area[area]["transitions"] += 1
+            transitions_by_area[area][item.timing] += 1
+    # Was a player outside every track because the detector missed them, or
+    # because a reported detection was not kept in a track?
+    visible_keys = {(f, g.player) for f in processed for g in reference.gsr[f + 1]}
+    detected = set()
+    for f in processed:
+        gt = reference.gsr[f + 1]
+        detected.update(
+            (f, gt[a].player)
+            for a, _, _ in match_points(
+                [g.foot for g in gt], reported_feet[f], FOOT_THRESHOLD_PX
+            )
+        )
+    tracked_keys = {(f, p) for f, p, _, _ in pairs_all}
+    gap_detected = []
+    for item in transitions:
+        between = [
+            (f, item.reference_id)
+            for f in range(item.previous_frame + run.stride, item.frame, run.stride)
+        ]
+        between = [key for key in between if key in visible_keys]
+        if between:
+            gap_detected.append(
+                100 * sum(key in detected for key in between) / len(between)
+            )
+
+    # Source of each identity break: was a usable detection (any stored box the
+    # tracker could associate, at or above TRACK_LOW_THRESH) on the player
+    # throughout the gap, or absent for longer than the tracker's memory?
+    usable_threshold = run.tracking_summary["track_low_thresh"]
+    usable = set()
+    for f in processed:
+        gt = reference.gsr[f + 1]
+        feet = [foot(item) for item, c in detections[f] if c >= usable_threshold]
+        usable.update(
+            (f, gt[a].player)
+            for a, _, _ in match_points([g.foot for g in gt], feet, FOOT_THRESHOLD_PX)
+        )
+    # Several reported boxes, or several tracks, on one player; "isolated" when
+    # no other reference player stands within twice the foot threshold.
+    crowding = Counter()
+    for f in processed:
+        gt = reference.gsr[f + 1]
+        track_points = [foot(t.box) for t in tracks[f]]
+        for g in gt:
+            isolated = not any(
+                h is not g and math.dist(g.foot, h.foot) <= 2 * FOOT_THRESHOLD_PX
+                for h in gt
+            )
+            for kind, points in (("boxes", reported_feet[f]), ("tracks", track_points)):
+                near = sum(math.dist(g.foot, p) <= FOOT_THRESHOLD_PX for p in points)
+                crowding[kind] += near >= 2
+                crowding[f"{kind}_isolated"] += near >= 2 and isolated
+    memory_updates = max(1, run.tracking_summary["track_buffer"] // run.stride)
+    sources, mechanisms, far_mechanisms = Counter(), Counter(), Counter()
+    strict_mechanisms, existing, consecutive = Counter(), Counter(), Counter()
+    for item in transitions:
+        gap_frames = range(item.previous_frame + run.stride, item.frame, run.stride)
+        player_foot = next(
+            g.foot
+            for g in reference.gsr[item.frame + 1]
+            if g.player == item.reference_id
+        )
+        on_player = any(
+            t.track == item.previous_track
+            and math.dist(foot(t.box), player_foot) <= FOOT_THRESHOLD_PX
+            for t in tracks[item.frame]
+        )
+        far_side = "far_side" in pitch_areas(
+            reference.position[(item.frame + 1, item.reference_id)], LENGTH, WIDTH
+        )
+        source, mechanism = break_source(
+            [(f, item.reference_id) in usable for f in gap_frames],
+            memory_updates,
+            far_side,
+            on_player,
+        )
+        sources[source] += 1
+        mechanisms[mechanism] += 1
+        far_mechanisms[mechanism] += far_side
+        existing[mechanism] += not item.new_track
+        consecutive[mechanism] += not gap_frames
+        # Lost tracks are re-found only with high-score boxes: the same split
+        # counting only reported detections (>= YOLO_CONFIDENCE = new-track score).
+        strict_mechanisms[
+            break_source(
+                [(f, item.reference_id) in detected for f in gap_frames],
+                memory_updates,
+                False,
+                on_player,
+            )[1]
+        ] += 1
+
+    def break_percent(counts: Counter, names) -> dict:
+        total = sum(counts.values())
+        return {name: 100 * counts[name] / total if total else None for name in names}
+
+    break_sources = {
+        "breaks": len(transitions),
+        "percent": break_percent(sources, BREAK_SOURCES),
+        "counts": {name: sources[name] for name in BREAK_SOURCES},
+        "mechanism_percent_all_regions": break_percent(
+            mechanisms, [n for n in BREAK_SOURCES if n != "D_far_side_region"]
+        ),
+        "far_side_mechanism_counts": {
+            name: far_mechanisms[name]
+            for name in BREAK_SOURCES
+            if name != "D_far_side_region"
+        },
+        "mechanism_percent_reported_detections_only": break_percent(
+            strict_mechanisms, [n for n in BREAK_SOURCES if n != "D_far_side_region"]
+        ),
+        "to_existing_track_percent_by_mechanism": {
+            name: 100 * existing[name] / mechanisms[name] if mechanisms[name] else None
+            for name in BREAK_SOURCES
+            if name != "D_far_side_region"
+        },
+        "between_consecutive_processed_frames_percent_by_mechanism": {
+            name: 100 * consecutive[name] / mechanisms[name]
+            if mechanisms[name]
+            else None
+            for name in BREAK_SOURCES
+            if name != "D_far_side_region"
+        },
+        "usable_detection": f"stored detection with confidence >= "
+        f"{usable_threshold:g} (TRACK_LOW_THRESH), foot within "
+        f"{FOOT_THRESHOLD_PX:g} px, one-to-one",
+        "tracker_memory_updates": memory_updates,
+        "tracker_memory_seconds": memory_updates * run.stride / FPS,
+        "precedence": "D (far-side third at the break) > E (previous track still "
+        "on the player) > A > C > B",
+    }
 
     # Position accuracy of matched track observations.
     raw_pairs, clean_pairs, areas = [], [], defaultdict(list)
@@ -1039,7 +1328,7 @@ def main() -> int:
         "provider_speed": provider_distance,
         "rounded_positions": position_distance,
     }
-    reference_seconds = sum(visible.values()) * run.stride / FPS
+    reference_seconds = sum(visible_all.values()) * run.stride / FPS
     comparisons = {
         name: compare_runs(runs, distance, settings)
         for name, distance in references.items()
@@ -1057,7 +1346,7 @@ def main() -> int:
     ]
     sprint_results, reference_peaks = {}, {}
     for name, distance in references.items():
-        events, peaks = reference_events(visible, processed, distance, settings)
+        events, peaks = reference_events(visible_all, processed, distance, settings)
         reference_peaks[name] = peaks
         within = match_events(
             [
@@ -1078,7 +1367,7 @@ def main() -> int:
             "reference_events_by_threshold_mps": {
                 f"{threshold:g}": len(
                     reference_events(
-                        visible,
+                        visible_all,
                         processed,
                         distance,
                         settings.model_copy(
@@ -1096,20 +1385,36 @@ def main() -> int:
     summary = {
         "generated_at": datetime.now(UTC).isoformat(),
         "code_revision": git("rev-parse", "HEAD"),
+        "evaluation": {
+            "run": run.name,
+            "source": run.source,
+            "frame_stride": run.stride,
+            "processed_frames": len(processed),
+            "eval_step_frames": eval_step,
+            "evaluated_frames": len(evaluated),
+            "raw_start_frame": run.raw_start,
+            "note": "Detection, tracking, coverage and positions are scored on the "
+            "evaluated frames (the common grid); native_processed_frames repeats "
+            "detection, tracking and coverage on every processed frame. Track "
+            "lifespans and counts, detection-to-track assignment, identity "
+            "transitions, movement and sprints always use every processed frame.",
+        },
         "dataset": {
             "name": "SoccerTrack v2 (CC BY 4.0), release v1.2",
             "match": "128058 (M8), University of Tsukuba B1 vs B2, first half",
-            "evaluated_frames": f"video frames 0-{run.decoded_frames - 1} (0-based), "
-            f"every {run.stride}th frame: {len(processed)} frames, "
+            "evaluated_frames": f"clip frames 0-{run.decoded_frames - 1} (raw frames "
+            f"{run.raw_start}-{run.raw_start + run.decoded_frames - 1}), every "
+            f"{eval_step}th frame: {len(evaluated)} frames, "
             f"{run.decoded_frames / FPS:.0f} s",
             "reference_identities": len(visible),
             "reference_player_instances": sum(visible.values()),
-            "curated_overlap": f"frames {MOT_START}-{run.decoded_frames - 1}: "
-            f"{len(overlap)} evaluated frames, "
+            "curated_overlap": f"{len(overlap)} evaluated frames "
+            f"(clip frames {overlap[0] if overlap else None}-"
+            f"{overlap[-1] if overlap else None}), "
             f"{sum(len(reference.mot[f]) for f in overlap)} curated boxes",
             "position_rounding_metres": grid,
             "manifest": json.loads(
-                (GT_DIR / "manifest_128058_1st.json").read_text(encoding="utf-8")
+                (run.gt_dir / "manifest_128058_1st.json").read_text(encoding="utf-8")
             ),
         },
         "alignment": {
@@ -1117,7 +1422,7 @@ def main() -> int:
             "provider_offset": PROVIDER_OFFSET,
             "provider_offset_scores": reference.provider_alignment,
             "video_offset_recall": offset_check(
-                processed, reference, detections, confidence
+                evaluated, reference, detections, confidence
             ),
             "mot_start_frame": MOT_START,
             "mot_start_check": verify_mot_start() if args.verify_mot_start else None,
@@ -1145,8 +1450,42 @@ def main() -> int:
             "track_rows_from_low_confidence_candidates_percent": 100
             * candidate_rows
             / track_rows,
+            "reference_instances_all_processed_frames_percent": {
+                "in_a_track": 100 * len(tracked_keys) / len(visible_keys),
+                "detected_not_in_a_track": 100
+                * len(detected - tracked_keys)
+                / len(visible_keys),
+                "not_detected_not_in_a_track": 100
+                * len(visible_keys - detected - tracked_keys)
+                / len(visible_keys),
+            },
+            "identity_break_sources": break_sources,
+            "reference_instances_with_two_or_more_nearby_percent": {
+                key: 100 * crowding[key] / len(visible_keys)
+                for key in ("boxes", "boxes_isolated", "tracks", "tracks_isolated")
+            },
+            "identity_transitions": {
+                **transition_summary(transitions, visible_all, FPS),
+                "gap_frames_with_a_reported_detection_percent": summarize(gap_detected),
+                "track_buffer_seconds": buffer_seconds,
+                "note": "A reference player matched to a different track than at "
+                "its previous matched processed frame, by the gap since then.",
+                "by_area": {
+                    area: {
+                        "transitions": counts["transitions"],
+                        **{
+                            f"{name}_percent": 100
+                            * counts[name]
+                            / counts["transitions"]
+                            for name in TRANSITION_TIMINGS
+                        },
+                    }
+                    for area, counts in sorted(transitions_by_area.items())
+                },
+            },
         },
         "identity_coverage": coverage_summary(coverage),
+        "native_processed_frames": native,
         "position_accuracy": {
             "matched_raw": position_errors(raw_pairs),
             "matched_cleaned": position_errors(clean_pairs),
@@ -1178,13 +1517,15 @@ def main() -> int:
             },
             "predicted_track_peak_mps": summarize(track_peaks),
             "reference_sprint_tracking": sprint_tracking(
-                reference_events(visible, processed, provider_distance, settings)[0],
-                pairs,
+                reference_events(visible_all, processed, provider_distance, settings)[
+                    0
+                ],
+                pairs_all,
                 runs,
                 processed,
             ),
         },
-        "calibration": calibration_check(run, mapping, reference, processed),
+        "calibration": calibration_check(run, mapping, reference, evaluated),
         "recomputed_cleaning": {
             k: v
             for k, v in movement.cleaning.model_dump().items()
@@ -1192,25 +1533,42 @@ def main() -> int:
         },
         "recomputed_analytics": asdict(movement.analytics),
     }
+    if run.record is not None:
+        summary["experiment"] = {
+            key: run.record[key]
+            for key in (
+                "overrides",
+                "settings",
+                "weights",
+                "video",
+                "timings",
+                "total_seconds",
+                "peak_rss_mb",
+                "hardware",
+            )
+        } | {
+            key: run.record.get(key) for key in ("detections_from", "tracker_overrides")
+        }
     if args.live_default_detection:
         summary["live_default_detection"] = live_default_detection(
-            run, reference, settings, overlap, processed
+            run, reference, settings, overlap, evaluated
         )
     summary["runtime_seconds"] = round(time.monotonic() - started, 1)
 
-    SUMMARY_DIR.mkdir(parents=True, exist_ok=True)
-    DETAIL_DIR.mkdir(parents=True, exist_ok=True)
-    (SUMMARY_DIR / "production_config.json").write_text(
-        json.dumps(rounded(configuration(settings, run)), indent=2, allow_nan=False)
-        + "\n",
-        encoding="utf-8",
-    )
-    (SUMMARY_DIR / "summary.json").write_text(
+    output.mkdir(parents=True, exist_ok=True)
+    detail.mkdir(parents=True, exist_ok=True)
+    if run.record is None:
+        (output / "production_config.json").write_text(
+            json.dumps(rounded(configuration(settings, run)), indent=2, allow_nan=False)
+            + "\n",
+            encoding="utf-8",
+        )
+    (output / "summary.json").write_text(
         json.dumps(rounded(summary), indent=2, allow_nan=False) + "\n",
         encoding="utf-8",
     )
     write_csv(
-        SUMMARY_DIR / "identity_coverage.csv",
+        output / "identity_coverage.csv",
         [
             "reference_player_id",
             "team_side",
@@ -1264,7 +1622,7 @@ def main() -> int:
             ]
         )
     write_csv(
-        SUMMARY_DIR / "movement_segments.csv",
+        output / "movement_segments.csv",
         [
             "track_id",
             "reference_player_id",
@@ -1284,12 +1642,12 @@ def main() -> int:
         segment_rows,
     )
     write_csv(
-        DETAIL_DIR / "assignments.csv",
+        detail / "assignments.csv",
         ["frame", "reference_player_id", "track_id", "foot_distance_px"],
-        [[f, p, t, round(d, 3)] for f, p, t, d in pairs],
+        [[f, p, t, round(d, 3)] for f, p, t, d in pairs_all],
     )
     print(json.dumps(rounded(summary)["detection"]["iou_curated_overlap"], indent=1))
-    print("runtime", summary["runtime_seconds"], "s; outputs in", SUMMARY_DIR)
+    print("runtime", summary["runtime_seconds"], "s; outputs in", output)
     return 0
 
 

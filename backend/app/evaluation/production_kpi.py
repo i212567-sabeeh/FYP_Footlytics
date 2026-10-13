@@ -310,6 +310,157 @@ def coverage_summary(items: Sequence[IdentityCoverage]) -> dict:
     }
 
 
+TRANSITION_TIMINGS = (
+    "next_processed_frame",
+    "within_track_buffer",
+    "beyond_track_buffer",
+)
+
+
+@dataclass(frozen=True)
+class IdentityTransition:
+    """A reference identity matched to a different track than at its previous
+    matched frame."""
+
+    reference_id: int
+    previous_frame: int
+    frame: int
+    previous_track: int
+    track: int
+    timing: str
+    new_track: bool
+    previous_track_continued: bool
+
+
+def identity_transitions(
+    matches: Iterable[tuple[int, int, int]],
+    track_spans: Mapping[int, tuple[int, int]],
+    stride: int,
+    buffer_frames: int,
+) -> list[IdentityTransition]:
+    """Every change of track along each reference identity's matched frames.
+
+    ``matches`` holds (frame, reference id, track id); ``track_spans`` the first
+    and last frame each track was reported. Timing is the gap since the previous
+    matched frame: the next processed frame (no gap), within the tracker's
+    lost-track memory (``buffer_frames``), or beyond it. ``new_track`` means the
+    track was first reported after the previous matched frame; otherwise an
+    existing track took over. ``previous_track_continued`` means the previous
+    track was still reported after it stopped matching this identity.
+    """
+    if stride < 1 or buffer_frames < 0:
+        raise ValueError("Stride must be positive and the buffer non-negative")
+    by_reference: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for frame, reference, track in matches:
+        by_reference[reference].append((frame, track))
+    result = []
+    for reference, items in sorted(by_reference.items()):
+        items.sort()
+        for (before, old), (after, new) in zip(items, items[1:], strict=False):
+            if after == before:
+                raise ValueError("A reference identity matches one track per frame")
+            if old == new:
+                continue
+            gap = after - before
+            timing = (
+                "next_processed_frame"
+                if gap <= stride
+                else "within_track_buffer"
+                if gap <= buffer_frames
+                else "beyond_track_buffer"
+            )
+            result.append(
+                IdentityTransition(
+                    reference,
+                    before,
+                    after,
+                    old,
+                    new,
+                    timing,
+                    track_spans[new][0] > before,
+                    track_spans[old][1] > before,
+                )
+            )
+    return result
+
+
+BREAK_SOURCES = (
+    "A_detector_absence_beyond_memory",
+    "B_association_failed_with_continuous_detections",
+    "C_short_detection_gap_within_memory",
+    "D_far_side_region",
+    "E_previous_track_still_near_player",
+)
+
+
+def longest_absence(detected: Sequence[bool]) -> int:
+    """Longest run of consecutive False values."""
+    longest = current = 0
+    for flag in detected:
+        current = 0 if flag else current + 1
+        longest = max(longest, current)
+    return longest
+
+
+def break_source(
+    detected_between: Sequence[bool],
+    memory_updates: int,
+    far_side: bool,
+    previous_track_on_player: bool,
+) -> tuple[str, str]:
+    """(exclusive source, mechanism) of one identity break.
+
+    ``detected_between`` says, for each processed frame strictly between the
+    two matched frames, whether a usable detection was on the player. ByteTrack
+    keeps a lost track for ``memory_updates`` updates, so a longer run without
+    detections removes it whatever the association does. The mechanism ignores
+    the region; the exclusive source gives the far-side region precedence, then
+    the previous track still within the foot threshold of the player (a close
+    player or a duplicate box), then A, C and B.
+    """
+    if memory_updates < 1:
+        raise ValueError("Tracker memory must be at least one update")
+    absence = longest_absence(detected_between)
+    if previous_track_on_player:
+        mechanism = "E_previous_track_still_near_player"
+    elif absence > memory_updates:
+        mechanism = "A_detector_absence_beyond_memory"
+    elif absence:
+        mechanism = "C_short_detection_gap_within_memory"
+    else:
+        mechanism = "B_association_failed_with_continuous_detections"
+    return ("D_far_side_region" if far_side else mechanism), mechanism
+
+
+def transition_summary(
+    transitions: Sequence[IdentityTransition], identities: Iterable[int], fps: float
+) -> dict:
+    """Shares of identity transitions by timing and by the tracks involved;
+    ``identities`` includes those with no transition."""
+    total = len(transitions)
+
+    def percent(count: int) -> float | None:
+        return 100 * count / total if total else None
+
+    per_identity = Counter(t.reference_id for t in transitions)
+    return {
+        "transitions": total,
+        "per_reference_identity": summarize(per_identity[i] for i in identities),
+        "timing_percent": {
+            name: percent(sum(t.timing == name for t in transitions))
+            for name in TRANSITION_TIMINGS
+        },
+        "to_new_track_percent": percent(sum(t.new_track for t in transitions)),
+        "to_existing_track_percent": percent(sum(not t.new_track for t in transitions)),
+        "previous_track_continued_percent": percent(
+            sum(t.previous_track_continued for t in transitions)
+        ),
+        "gap_seconds": summarize(
+            (t.frame - t.previous_frame) / fps for t in transitions
+        ),
+    }
+
+
 def window_pairs(timestamps: Sequence[float], minimum: float) -> list[tuple[int, int]]:
     """Index pairs of FOOTLYTICS movement windows over one continuous run.
 

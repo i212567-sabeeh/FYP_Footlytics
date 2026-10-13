@@ -1,0 +1,58 @@
+{
+  "generated_at": "2026-10-13T13:11:24.497048+00:00",
+  "video": "storage/raw/matches/5/60412f5ed5774b79a6d2579cce855421.mp4",
+  "benchmark_frames": 60,
+  "rounds": 3,
+  "decode": {
+    "frames": 7500,
+    "seconds_per_frame": 0.0030903069714666343,
+    "cpu_seconds_per_frame": 0.014076927466666667
+  },
+  "inference": {
+    "1280": {
+      "seconds_per_frame_median": 0.06256234590012658,
+      "seconds_per_frame_rounds": [
+        0.04667995991670371,
+        0.06256234590012658,
+        0.06305118556677675
+      ],
+      "cpu_seconds_per_frame_median": 0.5007413666666669
+    },
+    "1920": {
+      "seconds_per_frame_median": 0.10814024905024174,
+      "seconds_per_frame_rounds": [
+        0.10814024905024174,
+        0.11775367251684657,
+        0.10656743681659767
+      ],
+      "cpu_seconds_per_frame_median": 0.8655052333333335
+    },
+    "2560": {
+      "seconds_per_frame_median": 0.2052297354331434,
+      "seconds_per_frame_rounds": [
+        0.2052297354331434,
+        0.19872867471664601,
+        0.21499649713320348
+      ],
+      "cpu_seconds_per_frame_median": 1.6412480166666663
+    }
+  },
+  "predicted_detection_seconds": {
+    "1280-s1": 492.3948965369491,
+    "1280-s2": 257.7860994114744,
+    "1280-s5": 117.02082113618962,
+    "1920-s1": 834.2291701628128,
+    "1920-s2": 428.7032362244063,
+    "1920-s5": 185.38767586136237,
+    "2560-s1": 1562.4003180345753,
+    "2560-s2": 792.7888101602875,
+    "2560-s5": 331.02190543571487
+  },
+  "hardware": {
+    "processor": "x86_64",
+    "logical_cpus": 16,
+    "torch_threads": 8,
+    "device": "cpu"
+  },
+  "note": "Detection stage only (decode, inference, ROI filtering excluded); tracking and mapping add about 5-15 s per five-minute clip."
+}

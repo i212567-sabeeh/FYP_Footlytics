@@ -10,6 +10,11 @@ It compares that run against SoccerTrack v2 ground truth.
   by `scripts/evaluation/production_kpi_validation.py` at code revision `e9538e9`
   plus the uncommitted evaluation files.
 
+> **Follow-up.** Controlled stride, tracker and inference-size experiments, and
+> a held-out validation, are in
+> [PRODUCTION_KPI_EXPERIMENTS.md](PRODUCTION_KPI_EXPERIMENTS.md). The baseline
+> numbers in this report are unchanged.
+
 ## Objective
 
 Find out which KPI claims can be defended in the FYP presentation. The
