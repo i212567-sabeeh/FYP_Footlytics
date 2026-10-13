@@ -1,0 +1,624 @@
+{
+ "kaggle_dataset": "atomscott/soccertrack",
+ "dataset_version": "6 (Kaggle dataset version; Croissant dateModified 2023-02-10; listed files created 2023-02-10)",
+ "licence": "LGPL-3.0 (as listed on Kaggle)",
+ "recording": "20200220_1",
+ "window_capture_seconds": [
+  300.0,
+  600.0
+ ],
+ "retrieved_at": "2026-10-13T16:47:24.406601+00:00",
+ "method": "kaggle datasets download -f <path> (one file at a time; Kaggle CLI 2.2.4)",
+ "files": [
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0300_0330.mp4",
+   "bytes": 8306770,
+   "sha256": "9cd3d9ccd26ee1b3aae4304b9e3b2526869ec07660e19f7b9bb21c29668da646",
+   "category": "fisheye video",
+   "capture_seconds": [
+    250.0,
+    275.0
+   ],
+   "used": false,
+   "note": "capture 250-300 s (outside the window): downloaded under the 25 fps label assumption before the timing defect was measured"
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0300_0330.csv",
+   "bytes": 423322,
+   "sha256": "84ae363ffff71f295176754d2a3832a9aad1186bc264d42042edc74c4b1d5e2a",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    250.0,
+    275.0
+   ],
+   "used": false,
+   "note": "capture 250-300 s (outside the window): downloaded under the 25 fps label assumption before the timing defect was measured"
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0300_0330.csv",
+   "bytes": 529340,
+   "sha256": "e4b3547022cf7408cf7d9bff249ee79c3912c9cfe8ce398707d30b03b81d12a9",
+   "category": "drone annotation",
+   "capture_seconds": [
+    300.0,
+    330.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0300_0330.csv",
+   "bytes": 172403,
+   "sha256": "8a034d66edb0a33a74ba3c57e809b6f68081052d1f1e254535420f6f5d8a49c5",
+   "category": "GNSS",
+   "capture_seconds": [
+    300.0,
+    330.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0330_0360.mp4",
+   "bytes": 8169854,
+   "sha256": "f834e269f0c61d5ef1f739678bb28e26e4a176d6c127c5ddca334befd871a3e1",
+   "category": "fisheye video",
+   "capture_seconds": [
+    275.0,
+    300.0
+   ],
+   "used": false,
+   "note": "capture 250-300 s (outside the window): downloaded under the 25 fps label assumption before the timing defect was measured"
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0330_0360.csv",
+   "bytes": 451303,
+   "sha256": "21bac2339a8660fccfbebe3932d67ff50b3ed992aba16620e5508db8ff3fbc65",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    275.0,
+    300.0
+   ],
+   "used": false,
+   "note": "capture 250-300 s (outside the window): downloaded under the 25 fps label assumption before the timing defect was measured"
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0330_0360.csv",
+   "bytes": 512898,
+   "sha256": "945f29a53c5b71b642be8f206241f9a194c55edf46edae158357fcf981d7382d",
+   "category": "drone annotation",
+   "capture_seconds": [
+    330.0,
+    360.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0330_0360.csv",
+   "bytes": 165983,
+   "sha256": "1471eb1830e1808640166fb337d1edd2d862b074279fb4d864056ac9dd2973f8",
+   "category": "GNSS",
+   "capture_seconds": [
+    330.0,
+    360.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0360_0390.mp4",
+   "bytes": 8558700,
+   "sha256": "93b5b1f508453379b7400f787b0ce41af45cb0137cd2ea97e5e5eba92f7e6353",
+   "category": "fisheye video",
+   "capture_seconds": [
+    300.0,
+    325.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0360_0390.csv",
+   "bytes": 430816,
+   "sha256": "b731dbfebca34602491d7f6a157ace262d3be83e8fb8d73a7cbf6769a6997119",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    300.0,
+    325.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0360_0390.csv",
+   "bytes": 540287,
+   "sha256": "3c8e7e02287cfc729c71cd3540ba48e88ef629d80fb2739263d89fcef1a8066c",
+   "category": "drone annotation",
+   "capture_seconds": [
+    360.0,
+    390.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0360_0390.csv",
+   "bytes": 166559,
+   "sha256": "92d49e1cd3299f356579e5fd1aa9bf8718a146f433c07189304e496476872e42",
+   "category": "GNSS",
+   "capture_seconds": [
+    360.0,
+    390.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0390_0420.mp4",
+   "bytes": 8833503,
+   "sha256": "d8c9a074d4fc4de9b13204f83a8e24968bc890df9dc702006717954f0ac56504",
+   "category": "fisheye video",
+   "capture_seconds": [
+    325.0,
+    350.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0390_0420.csv",
+   "bytes": 415165,
+   "sha256": "e03010504e5414cdadc6baf0d5a0b1f731e526e2bdafbe3a160d837382a8e03b",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    325.0,
+    350.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0390_0420.csv",
+   "bytes": 515710,
+   "sha256": "c9879854d2c9f0a6613de772ddfe619d001f732a7e86640ae9737a3b607a885f",
+   "category": "drone annotation",
+   "capture_seconds": [
+    390.0,
+    420.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0390_0420.csv",
+   "bytes": 178436,
+   "sha256": "ce88ef403b26cec2b7394cb0c68be8b3977a0b0f6b7577dabc846ff853bcb95b",
+   "category": "GNSS",
+   "capture_seconds": [
+    390.0,
+    420.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0420_0450.mp4",
+   "bytes": 9236459,
+   "sha256": "525306847861a92c266752cfcf20408801aace89092f6da74d5e590cd93623b5",
+   "category": "fisheye video",
+   "capture_seconds": [
+    350.0,
+    375.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0420_0450.csv",
+   "bytes": 555765,
+   "sha256": "0087c48c6d42aba8e3052f93f68e3a15db7c4636e7143a7e264fa886b24506ec",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    350.0,
+    375.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0420_0450.csv",
+   "bytes": 524408,
+   "sha256": "c6f4a0328ded5845f494dcd054913cde88150bf1bb45eee6af57eca2fb2b7e65",
+   "category": "drone annotation",
+   "capture_seconds": [
+    420.0,
+    450.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0420_0450.csv",
+   "bytes": 167729,
+   "sha256": "91b611c0a59dcfc96fda160784ea9feba237b9dc5e6fbd39180bb92c5c0bb6b4",
+   "category": "GNSS",
+   "capture_seconds": [
+    420.0,
+    450.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0450_0480.mp4",
+   "bytes": 9295811,
+   "sha256": "8b0332773072b69d5c96139d3695361a9a458429d12d476d311a6652a25e3696",
+   "category": "fisheye video",
+   "capture_seconds": [
+    375.0,
+    400.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0450_0480.csv",
+   "bytes": 427227,
+   "sha256": "43e0afd02f7a250e7ede150e536a3727ddcac84f16f1fb99063440ec842fd3a1",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    375.0,
+    400.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0450_0480.csv",
+   "bytes": 1148916,
+   "sha256": "1ee496e437a2283f7b916fed8eabb68e41fdabed11cf4cb8f1cb9781529e19e9",
+   "category": "drone annotation",
+   "capture_seconds": [
+    450.0,
+    480.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0450_0480.csv",
+   "bytes": 166727,
+   "sha256": "8ebaec61117dc4658ea4ade76abd95a08838a4ac100a65b23ce2eca9238a6308",
+   "category": "GNSS",
+   "capture_seconds": [
+    450.0,
+    480.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0480_0510.mp4",
+   "bytes": 8203348,
+   "sha256": "179b68d5f91c6dddc4c8d2f2204ebcd609f13c7ced0f348515dc8ef1f65a7f29",
+   "category": "fisheye video",
+   "capture_seconds": [
+    400.0,
+    425.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0480_0510.csv",
+   "bytes": 411679,
+   "sha256": "9c096c69b58e15f37191b470f2250ee5a5b7492d262e911b7c402529de007dee",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    400.0,
+    425.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0480_0510.csv",
+   "bytes": 1122090,
+   "sha256": "f32e8f8e0d665046255e042820dbd9feb871feed97258d3402e0e9e8efa3e77c",
+   "category": "drone annotation",
+   "capture_seconds": [
+    480.0,
+    510.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0480_0510.csv",
+   "bytes": 169531,
+   "sha256": "f5537a5badc99137bf6e6f4e7add5cd85aa2838ef787589aded002a84e32ecdd",
+   "category": "GNSS",
+   "capture_seconds": [
+    480.0,
+    510.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0510_0540.mp4",
+   "bytes": 7903861,
+   "sha256": "347c0929933d55ea8761b7e409fbfcdd3ec7201aca6c360853b5d0407fe92846",
+   "category": "fisheye video",
+   "capture_seconds": [
+    425.0,
+    450.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0510_0540.csv",
+   "bytes": 429376,
+   "sha256": "316d7b61b0e7e39d0b54725649c1a4d784442b3fb4eb3d617fbaa3b276312836",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    425.0,
+    450.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0510_0540.csv",
+   "bytes": 494906,
+   "sha256": "73f44072d89776ff86c2c18fa1de8410c21d0dbe9b2b9c710dbd57d507fb1237",
+   "category": "drone annotation",
+   "capture_seconds": [
+    510.0,
+    540.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0510_0540.csv",
+   "bytes": 171987,
+   "sha256": "974c0d87ff1a766e9b4b0f5f45e6154117adc18fd4de9a74e6416ec0005b1553",
+   "category": "GNSS",
+   "capture_seconds": [
+    510.0,
+    540.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0540_0570.mp4",
+   "bytes": 8305802,
+   "sha256": "caaf63af7750eb56c6f31fbb9bceeb5d51bc06a1654659f110b34f5462ae542d",
+   "category": "fisheye video",
+   "capture_seconds": [
+    450.0,
+    475.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0540_0570.csv",
+   "bytes": 426790,
+   "sha256": "11fa29e84050d6dd64500fc0cfa97abaf10cfbbf7316c812e9b84ad218586fab",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    450.0,
+    475.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0540_0570.csv",
+   "bytes": 493306,
+   "sha256": "04e1af73db64afa84ae947e76009d165accf67afe3b4136f77241d1530a611f7",
+   "category": "drone annotation",
+   "capture_seconds": [
+    540.0,
+    570.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0540_0570.csv",
+   "bytes": 167607,
+   "sha256": "91c655fe5ca863de8137748207b6efb0e2fe5273157269a9f15d09ad74699dc1",
+   "category": "GNSS",
+   "capture_seconds": [
+    540.0,
+    570.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0570_0600.mp4",
+   "bytes": 7610342,
+   "sha256": "9279cf71a83b8316c8a72d12600565ff0fc3d83f7eda65a3bf7ba9962750a0b7",
+   "category": "fisheye video",
+   "capture_seconds": [
+    475.0,
+    500.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0570_0600.csv",
+   "bytes": 826563,
+   "sha256": "e64ab8267c303601ed684694aeeb96ed6e7ba7937079f05edba4e7341ed02c4f",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    475.0,
+    500.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "top_view/annotations/D_20220220_1_0570_0600.csv",
+   "bytes": 498358,
+   "sha256": "9e1061e8e50a46e967c879d7c16bfb1ee6070ac62750e14762a68c799f23ee9d",
+   "category": "drone annotation",
+   "capture_seconds": [
+    570.0,
+    600.0
+   ],
+   "used": true,
+   "note": "identity labels inconsistent with the other clips; excluded from drone-based metrics"
+  },
+  {
+   "remote_path": "GNSS/G_20200220_1_0570_0600.csv",
+   "bytes": 170021,
+   "sha256": "1cf90708f4126683684c8d901abaf3685d257292694e10b187f250d7a00aabbc",
+   "category": "GNSS",
+   "capture_seconds": [
+    570.0,
+    600.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "fisheye_keypoints.json",
+   "bytes": 3899,
+   "sha256": "5e7a37dd26bfcf53838edac99706f50d6bb375051bcef2f01302fc128752049d",
+   "category": "calibration/keypoints",
+   "capture_seconds": null,
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "drone_keypoints.json",
+   "bytes": 3885,
+   "sha256": "83556374b79285f15dccbd7500b281be369bfd88ddad401951280c96b50068bb",
+   "category": "calibration/keypoints",
+   "capture_seconds": null,
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "gnss_keypoints.json",
+   "bytes": 5099,
+   "sha256": "48b9c70c49156ff5b336de4b6b857bab082685706db8eb8da5046ad7ea8a51a3",
+   "category": "calibration/keypoints",
+   "capture_seconds": null,
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0600_0630.mp4",
+   "bytes": 8170491,
+   "sha256": "2304a4338980d2524d2c8a510328d7968071536c5112c447aad8c631adcb5aa3",
+   "category": "fisheye video",
+   "capture_seconds": [
+    500.0,
+    525.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0600_0630.csv",
+   "bytes": 427399,
+   "sha256": "160070c629bea197d7dfc0c80318404d046d5f934706c3691bd97aedeec97322",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    500.0,
+    525.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0630_0660.mp4",
+   "bytes": 8685269,
+   "sha256": "343c0e4808c8dd0fd8ac78be591d966e5f206b860aa828118424f9c1b8a4a3ce",
+   "category": "fisheye video",
+   "capture_seconds": [
+    525.0,
+    550.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0630_0660.csv",
+   "bytes": 442404,
+   "sha256": "8629870c1b2c12b4ab61afefb228d17287b98f8cf67145b9e7e133e6ec3eef4a",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    525.0,
+    550.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0660_0690.mp4",
+   "bytes": 8831496,
+   "sha256": "939eaae38f9d14d4141154f931e00e95bdc2d8d7e24f006551a3e48952a539fb",
+   "category": "fisheye video",
+   "capture_seconds": [
+    550.0,
+    575.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0660_0690.csv",
+   "bytes": 438761,
+   "sha256": "9dcec72d8bd4640311d6b56aa4a109c879ced52199bad170511c9feea5ca7843",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    550.0,
+    575.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/videos/F_20200220_1_0690_0720.mp4",
+   "bytes": 8648222,
+   "sha256": "fda009ccbb74ddd5199a9f89d320815f460b64e7f05e1e1ff7323e1d44bea86c",
+   "category": "fisheye video",
+   "capture_seconds": [
+    575.0,
+    600.0
+   ],
+   "used": true,
+   "note": null
+  },
+  {
+   "remote_path": "wide_view/annotations/F_20200220_1_0690_0720.csv",
+   "bytes": 433601,
+   "sha256": "b71e9ff672ac2c68edb5535d98abd47ac87015acc2b1a9d3a10309ceeb9bc2ac",
+   "category": "fisheye annotation",
+   "capture_seconds": [
+    575.0,
+    600.0
+   ],
+   "used": true,
+   "note": null
+  }
+ ],
+ "files_downloaded": 51,
+ "bytes_downloaded": 133390184,
+ "files_used": 47,
+ "bytes_used": 116038935,
+ "prefixes": "F_20200220_1 (wide view), D_20220220_1 (drone) and G_20200220_1 (GNSS) are one session: identical identities and formations after the timing correction (sync_gate.json)",
+ "timing_defect": "wide-view clips are 750-frame cuts tagged 25 fps of 30 fps footage; capture 300-600 s is wide-view labels 0360-0720",
+ "raw_data_location": "data/external/soccertrack_2022/ (git-ignored)"
+}

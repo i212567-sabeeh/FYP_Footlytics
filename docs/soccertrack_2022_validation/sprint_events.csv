@@ -1,0 +1,9 @@
+source,player,track_id,first_frame,last_frame,capture_start_s,duration_s,max_sustained_speed_mps,near_threshold,matched,footlytics_view
+gnss_reference,0/1,,8707,8743,590.2333,1.2,7.2802,True,False,0% (no track)
+gnss_reference,1/4,,5037,5073,467.9,1.2,7.1508,True,False,0% (no track)
+gnss_reference,1/5,,3646,3712,421.5333,2.2,7.4746,True,False,68% by tracks 1783
+gnss_reference,1/6,,5847,5913,494.9,2.2,8.0208,False,False,0% (no track)
+footlytics,,1783,3620,3664,420.6667,1.4667,7.4744,True,False,unmatched:13;1/5:10
+footlytics,0/6,2020,3560,3640,418.6667,2.6667,7.732,False,,0/6:31;unmatched:9;1/5:1
+footlytics,,3117,5024,5058,467.4667,1.1333,9.5093,False,False,unmatched:16;1/7:2
+footlytics,0/9,3476,7452,7506,548.4,1.8,7.1658,True,,0/9:22;unmatched:6

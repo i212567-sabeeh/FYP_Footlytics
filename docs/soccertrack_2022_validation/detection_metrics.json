@@ -1,0 +1,75 @@
+{
+ "frames": 4500,
+ "frame_stride": 2,
+ "iou_threshold": 0.5,
+ "reported_confidence": 0.25,
+ "ground_truth_boxes": 98974,
+ "reported_predictions": 54898,
+ "stored_predictions_incl_candidates": 78271,
+ "metrics": {
+  "available": true,
+  "clips": 1,
+  "annotated_frames": 4500,
+  "ground_truth_boxes": 98974,
+  "predicted_boxes": 54898,
+  "ignored_predictions": 0,
+  "tp": 37883,
+  "fp": 17015,
+  "fn": 61091,
+  "precision": 0.6900615687274582,
+  "recall": 0.38275708772000727,
+  "f1": 0.49239627742539255,
+  "mean_matched_iou": 0.6512042072174292,
+  "ap50": 0.28254973473739914,
+  "ap50_protocol": "All-points interpolated AP at IoU 0.50 over saved confidence-filtered predictions; not COCO mAP",
+  "reported_confidence_threshold": 0.25,
+  "excluded_tracking_candidates": 23373
+ },
+ "recall_by_stratum": {
+  "height_large": {
+   "ground_truth_boxes": 15881,
+   "share_of_boxes_percent": 16.045628144765292,
+   "recall": 0.6910773880737989
+  },
+  "height_medium": {
+   "ground_truth_boxes": 59782,
+   "share_of_boxes_percent": 60.40172166427546,
+   "recall": 0.4376400923354856
+  },
+  "height_small": {
+   "ground_truth_boxes": 23311,
+   "share_of_boxes_percent": 23.55265019095924,
+   "recall": 0.03195916091115782
+  },
+  "region_far": {
+   "ground_truth_boxes": 24498,
+   "share_of_boxes_percent": 24.751955058904358,
+   "recall": 0.014205241244183198
+  },
+  "region_middle": {
+   "ground_truth_boxes": 45830,
+   "share_of_boxes_percent": 46.305090225715844,
+   "recall": 0.3820859698887192
+  },
+  "region_near": {
+   "ground_truth_boxes": 28646,
+   "share_of_boxes_percent": 28.9429547153798,
+   "recall": 0.69901556936396
+  }
+ },
+ "height_bins_px": {
+  "small": [
+   0.0,
+   12.0
+  ],
+  "medium": [
+   12.0,
+   24.0
+  ],
+  "large": [
+   24.0,
+   Infinity
+  ]
+ },
+ "regions": "thirds of the pitch width from the camera-side touchline (y = 68 m), ground-truth foot through the official calibration"
+}

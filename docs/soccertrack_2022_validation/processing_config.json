@@ -1,0 +1,304 @@
+{
+ "footlytics_settings": {
+  "yolo_model": "storage/models/yolo11n.pt",
+  "yolo_image_size": 2560,
+  "detection_frame_stride": 2,
+  "yolo_confidence": 0.25,
+  "detection_candidate_confidence": 0.1,
+  "detection_roi_enabled": true,
+  "device": "auto",
+  "track_high_thresh": 0.25,
+  "track_low_thresh": 0.1,
+  "track_match_thresh": 0.9,
+  "track_buffer": 30,
+  "trajectory_max_plausible_speed_mps": 12.0,
+  "trajectory_max_gap_seconds": 2.0,
+  "pitch_boundary_tolerance_metres": 1.0,
+  "trajectory_smoothing_window": 3,
+  "trajectory_smoothing_max_shift_metres": 0.5,
+  "player_speed_window_seconds": 0.2,
+  "player_peak_speed_window_seconds": 1.0,
+  "player_sprint_speed_threshold_mps": 7.0,
+  "player_sprint_min_duration_seconds": 1.0
+ },
+ "overrides_of_live_defaults": {
+  "yolo_image_size": 2560,
+  "detection_frame_stride": 2,
+  "track_match_thresh": 0.9
+ },
+ "fixed_in_code": {
+  "fuse_score": true,
+  "new_track_thresh": "TRACK_HIGH_THRESH",
+  "track_buffer_updates": 15,
+  "track_buffer_seconds": 1.0
+ },
+ "weights": {
+  "path": "storage/models/yolo11n.pt",
+  "sha256": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1"
+ },
+ "hardware": {
+  "processor": "x86_64",
+  "logical_cpus": 16,
+  "torch_threads": 8,
+  "torch": "2.14.1+cpu",
+  "python": "3.14.4",
+  "device": "cpu"
+ },
+ "code_revision_at_run": "5401b66af7e420a5f12113572262c94edd528ef7",
+ "processing_video": {
+  "inputs": [
+   {
+    "file": "F_20200220_1_0360_0390.mp4",
+    "sha256": "93b5b1f508453379b7400f787b0ce41af45cb0137cd2ea97e5e5eba92f7e6353",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0390_0420.mp4",
+    "sha256": "d8c9a074d4fc4de9b13204f83a8e24968bc890df9dc702006717954f0ac56504",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0420_0450.mp4",
+    "sha256": "525306847861a92c266752cfcf20408801aace89092f6da74d5e590cd93623b5",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0450_0480.mp4",
+    "sha256": "8b0332773072b69d5c96139d3695361a9a458429d12d476d311a6652a25e3696",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0480_0510.mp4",
+    "sha256": "179b68d5f91c6dddc4c8d2f2204ebcd609f13c7ced0f348515dc8ef1f65a7f29",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0510_0540.mp4",
+    "sha256": "347c0929933d55ea8761b7e409fbfcdd3ec7201aca6c360853b5d0407fe92846",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0540_0570.mp4",
+    "sha256": "caaf63af7750eb56c6f31fbb9bceeb5d51bc06a1654659f110b34f5462ae542d",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0570_0600.mp4",
+    "sha256": "9279cf71a83b8316c8a72d12600565ff0fc3d83f7eda65a3bf7ba9962750a0b7",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0600_0630.mp4",
+    "sha256": "2304a4338980d2524d2c8a510328d7968071536c5112c447aad8c631adcb5aa3",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0630_0660.mp4",
+    "sha256": "343c0e4808c8dd0fd8ac78be591d966e5f206b860aa828118424f9c1b8a4a3ce",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0660_0690.mp4",
+    "sha256": "939eaae38f9d14d4141154f931e00e95bdc2d8d7e24f006551a3e48952a539fb",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   },
+   {
+    "file": "F_20200220_1_0690_0720.mp4",
+    "sha256": "fda009ccbb74ddd5199a9f89d320815f460b64e7f05e1e1ff7323e1d44bea86c",
+    "width": 6500,
+    "height": 1000,
+    "tagged_fps": 25.0,
+    "frames": 750
+   }
+  ],
+  "command": [
+   "ffmpeg",
+   "-hide_banner",
+   "-loglevel",
+   "error",
+   "-nostdin",
+   "-r",
+   "30",
+   "-f",
+   "concat",
+   "-safe",
+   "0",
+   "-i",
+   "storage/evaluation/soccertrack-2022/concat.txt",
+   "-vf",
+   "setpts=N/(30*TB),scale=2560:394:flags=area",
+   "-fps_mode",
+   "passthrough",
+   "-an",
+   "-c:v",
+   "libx264",
+   "-preset",
+   "veryfast",
+   "-crf",
+   "18",
+   "-pix_fmt",
+   "yuv420p",
+   "storage/evaluation/soccertrack-2022/F_20200220_1_capture_300-600s_2560.mp4"
+  ],
+  "output": {
+   "path": "storage/evaluation/soccertrack-2022/F_20200220_1_capture_300-600s_2560.mp4",
+   "sha256": "e15d0e2d4ee4805d3518221433aef90a618c365f902c32f035ffb00adc0fdf48",
+   "bytes": 15912353,
+   "codec": "h264",
+   "width": 2560,
+   "height": 394,
+   "pixel_format": "yuv420p",
+   "tagged_fps": 30.0,
+   "average_fps": 30.0,
+   "frames": 9000,
+   "duration_seconds": 300.0
+  },
+  "scale_x": 0.39384615384615385,
+  "scale_y": 0.394,
+  "timing": "frame k of the processing video is capture time 300 + k / 30 s",
+  "frame_order_verification": {
+   "decoded_frames": 9000,
+   "checked_frames": 26,
+   "passed": true
+  }
+ },
+ "calibration": {
+  "homography_matrix": [
+   [
+    -0.05570122756652986,
+    -0.4047421925886444,
+    142.53951285466445
+   ],
+   [
+    0.010242087650715236,
+    -0.642524614901816,
+    111.84721268107386
+   ],
+   [
+    0.00015663207423670953,
+    -0.007646142596913715,
+    1.0
+   ]
+  ],
+  "roi_polygon": [
+   [
+    1156.0172119140625,
+    192.78419494628906
+   ],
+   [
+    1622.961181640625,
+    199.99440002441406
+   ],
+   [
+    2446.958251953125,
+    349.0800476074219
+   ],
+   [
+    46.54473876953125,
+    350.4905700683594
+   ]
+  ],
+  "method": "production compute_homography (RANSAC 0.5 m) on the 65 official fisheye_keypoints.json points scaled to the processing video",
+  "placeholders": "calibration id 1 and its timestamp are schema placeholders; no database record exists",
+  "keypoints": 65
+ },
+ "time_model": {
+  "wide_offset_at_300_s": 0.4398819939164893,
+  "wide_drift_s_per_s": 0.0007239588506858641,
+  "gnss_offset_s": -1.032282460058448,
+  "gnss_offset_sd_s": 0.015340799494339965,
+  "gnss_drift_s_per_s_informational": -0.00011341878299936577,
+  "wide_residual_sd_s": 0.02178465640741518,
+  "method": "velocity alignment (1 s displacement vectors of the same identities moving > 1 m/s), 29 s windows inside each consistent drone clip; linear fit for the wide view, mean for GNSS"
+ },
+ "drone_clips_used": [
+  "0300_0330",
+  "0330_0360",
+  "0360_0390",
+  "0390_0420",
+  "0420_0450",
+  "0450_0480",
+  "0480_0510",
+  "0510_0540",
+  "0540_0570"
+ ],
+ "gnss_preprocessing": {
+  "identity": "GNSS player p -> wide-view/drone player (p + 2) mod 11",
+  "coordinates": "lat/lon -> local equirectangular metres around the mean keypoint -> least-squares homography from the 65 official GNSS keypoints",
+  "regularisation": "0.1 s grid; duplicate timestamps averaged; a single missing sample linearly interpolated; longer gaps left open",
+  "implausible_steps": "removed above 12 m/s (the production plausibility limit)",
+  "smoothing": "centred moving average over 5 samples (0.5 s); fixed before any comparison"
+ },
+ "evaluation_rules": {
+  "iou": 0.5,
+  "height_bins_px": {
+   "small": [
+    0.0,
+    12.0
+   ],
+   "medium": [
+    12.0,
+    24.0
+   ],
+   "large": [
+    24.0,
+    Infinity
+   ]
+  },
+  "nearby_swap_metres": 3.0,
+  "gnss_movement_reference": {
+   "max_median_position_m": 5.0,
+   "max_median_displacement_1s_m": 1.0
+  },
+  "percent_error_minimum_reference_m": 10.0,
+  "sprint_tolerance_s": 0.5,
+  "near_threshold_mps": 0.5,
+  "exploratory_if": {
+   "min_peak_segments": 20,
+   "max_reference_peak_mae_mps": 0.5,
+   "min_reference_sprints": 5,
+   "min_reference_sprint_agreement_f1": 0.8
+  },
+  "eligibility": {
+   "position_samples": 100,
+   "movement_seconds": 30.0,
+   "peak_segments_of_1s": 3,
+   "sprint_window_share": 0.5,
+   "window_kpi_best_track_share": 0.8
+  },
+  "fixed_before_results": true
+ }
+}
