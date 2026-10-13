@@ -1,0 +1,55 @@
+{
+  "settings": {
+    "yolo_model": "storage/models/yolo11n.pt",
+    "yolo_image_size": 2560,
+    "detection_frame_stride": 2,
+    "yolo_confidence": 0.25,
+    "detection_candidate_confidence": 0.1,
+    "device": "auto",
+    "track_high_thresh": 0.25,
+    "track_low_thresh": 0.1,
+    "track_match_thresh": 0.9,
+    "track_buffer": 30,
+    "team_sample_interval": 15,
+    "team_max_samples_per_track": 20,
+    "team_min_samples": 3,
+    "team_min_crop_width": 8,
+    "team_min_crop_height": 8,
+    "team_unknown_threshold": 0.6
+  },
+  "overrides_of_live_defaults": {
+    "yolo_image_size": 2560,
+    "detection_frame_stride": 2,
+    "yolo_confidence": 0.25,
+    "detection_candidate_confidence": 0.1,
+    "track_high_thresh": 0.25,
+    "track_low_thresh": 0.1,
+    "track_match_thresh": 0.9,
+    "track_buffer": 30
+  },
+  "derived": {
+    "fuse_score": true,
+    "new_track_thresh": 0.25,
+    "track_buffer_updates": 15,
+    "track_buffer_seconds": 1.2,
+    "device_resolved": "cpu",
+    "roi": "not applied (no calibration)",
+    "calibration": "none; the detection summary's calibration_id 0 and calibration_updated_at are schema placeholders"
+  },
+  "weights": {
+    "path": "storage/models/yolo11n.pt",
+    "sha256": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1"
+  },
+  "software": {
+    "python": "3.14.4",
+    "torch": "2.14.1+cpu",
+    "cv2": "4.14.0",
+    "numpy": "2.5.2",
+    "torch_threads": 8,
+    "logical_cpus": 16
+  },
+  "artifacts": {
+    "detections": "storage/evaluation/soccernet-match/pilot-2560-s2-match09/storage/tracks/matches/1/videos/1/jobs/1/attempt-0-2b8548f6144d4268a3ae00b5d30df4a8.csv",
+    "tracks": "storage/evaluation/soccernet-match/pilot-2560-s2-match09/storage/tracks/matches/1/videos/1/jobs/2/attempt-0-a26d666da3d1460da58aca788c3dd625.csv"
+  }
+}

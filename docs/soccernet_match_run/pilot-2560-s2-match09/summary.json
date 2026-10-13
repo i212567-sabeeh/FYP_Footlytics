@@ -1,0 +1,193 @@
+{
+  "generated_at": "2026-10-13T12:14:24.000497+00:00",
+  "name": "pilot-2560-s2-match09",
+  "video": {
+    "path": "storage/evaluation/soccernet-match/pilot.mp4",
+    "sha256": "17c58ae80d9b0fccc81674597aa156070ea573831c99fda26be7c1ad0333fc9b",
+    "source": "SoccerNet raw HQ, Serie A 2016-2017, AC Milan 2-0 Lazio, 1_HQ.mkv 430-730 s (first five minutes from kick-off), source timestamps kept",
+    "width": 1920,
+    "height": 1080,
+    "fps": 25.0,
+    "measured_fps": 17.66902253633818,
+    "frames": 5300,
+    "duration_seconds": 299.96
+  },
+  "detection": {
+    "total_video_frames": 5300,
+    "processed_frames": 2650,
+    "reported_detections": 28136,
+    "candidate_detections_below_reported_threshold": 22843,
+    "stored_detections": 50979,
+    "average_reported_per_processed_frame": 10.617358490566037,
+    "reported_box_height_px": {
+      "count": 28136,
+      "mean": 112.81599589817084,
+      "min": 7.6845703125,
+      "p25": 72.02446746826172,
+      "median": 111.22962951660156,
+      "p75": 137.6751708984375,
+      "p90": 164.37936401367188,
+      "max": 610.134033203125
+    },
+    "accuracy": "No detection accuracy ground truth available for this run."
+  },
+  "tracking": {
+    "unique_track_ids": 1371,
+    "total_track_observations": 19714,
+    "reported_detections_entering_tracks_percent": 66.72945692351436,
+    "track_duration_seconds": {
+      "count": 1371,
+      "mean": 1.7476586433260397,
+      "min": 0.0,
+      "p25": 0.4399999999999977,
+      "median": 1.1199999999999974,
+      "p75": 2.3600000000000048,
+      "p90": 4.160000000000004,
+      "max": 18.840000000000003,
+      "percent_shorter_than": {
+        "2s": 68.78191101385849,
+        "5s": 94.38366156090444,
+        "15s": 99.927060539752
+      }
+    },
+    "longest_tracks": [
+      {
+        "track_id": 3018,
+        "observed_duration_seconds": 18.84,
+        "video_coverage_percent": 6.281,
+        "observations": 156,
+        "team": "unknown"
+      },
+      {
+        "track_id": 5035,
+        "observed_duration_seconds": 14.4,
+        "video_coverage_percent": 4.801,
+        "observations": 109,
+        "team": "unknown"
+      },
+      {
+        "track_id": 5048,
+        "observed_duration_seconds": 13.52,
+        "video_coverage_percent": 4.507,
+        "observations": 117,
+        "team": "unknown"
+      },
+      {
+        "track_id": 5046,
+        "observed_duration_seconds": 12.28,
+        "video_coverage_percent": 4.094,
+        "observations": 110,
+        "team": "unknown"
+      },
+      {
+        "track_id": 1135,
+        "observed_duration_seconds": 11.72,
+        "video_coverage_percent": 3.907,
+        "observations": 77,
+        "team": "unknown"
+      },
+      {
+        "track_id": 3055,
+        "observed_duration_seconds": 11.48,
+        "video_coverage_percent": 3.827,
+        "observations": 100,
+        "team": "unknown"
+      },
+      {
+        "track_id": 4861,
+        "observed_duration_seconds": 11.12,
+        "video_coverage_percent": 3.707,
+        "observations": 88,
+        "team": "unknown"
+      },
+      {
+        "track_id": 1052,
+        "observed_duration_seconds": 10.88,
+        "video_coverage_percent": 3.627,
+        "observations": 88,
+        "team": "unknown"
+      },
+      {
+        "track_id": 5064,
+        "observed_duration_seconds": 10.88,
+        "video_coverage_percent": 3.627,
+        "observations": 94,
+        "team": "unknown"
+      },
+      {
+        "track_id": 2357,
+        "observed_duration_seconds": 10.04,
+        "video_coverage_percent": 3.347,
+        "observations": 49,
+        "team": "unknown"
+      }
+    ],
+    "accuracy": "No persistent ground-truth identities: IDF1, MOTA and ID switches cannot be measured."
+  },
+  "team_classification": {
+    "mode": "automatic (median Lab k-means); no user-seeded colours",
+    "team_a_tracks": 3,
+    "team_b_tracks": 6,
+    "unknown_tracks": 1362,
+    "classified_percent": 0.6564551422319475,
+    "sampled_frames": 1212,
+    "valid_samples": 3258,
+    "diagnostics": {
+      "diagnostic_basis": "automatic_track_aggregate",
+      "attempted_crops": 3314,
+      "budget_skipped_crops": 0,
+      "rejected_small_or_outside_crops": 56,
+      "rejected_feature_crops": 0,
+      "insufficient_sample_tracks": 949,
+      "inconsistent_evidence_tracks": 356,
+      "eligible_tracks": 66,
+      "cluster_separation_lab": 63.79034855456412,
+      "low_margin_tracks": 57,
+      "median_sample_quality": 0.6388888888888888,
+      "median_samples_per_track": 2.0,
+      "unknown_reasons": {
+        "insufficient_samples": 949,
+        "inconsistent_or_ambiguous_color": 356,
+        "ambiguous_color": 57
+      }
+    }
+  },
+  "track_kpis": {
+    "basis": "image-space track-level KPIs; Track ID is not a footballer",
+    "total_tracks": 1371,
+    "tracks_at_least_15_s": 1,
+    "tracks_at_least_30_s": 0,
+    "longest_track_seconds": 18.84,
+    "median_observed_seconds": 1.1199999999999974,
+    "useful_coverage_percent": 0.7913158161712489,
+    "useful_coverage_definition": "share of track observations in tracks observed at least 15 s (the production report's track-table threshold)",
+    "distance_speed_peak_sprints": "unavailable: no pitch calibration for this footage",
+    "csv_na_columns": "distance_m, average_speed_mps, sustained_1s_peak_mps, sprint_eligible and sprint_count are n/a: they need pitch coordinates",
+    "coverage_flag": "production cautions: single_observation, short_fragment (< 15 s), low_coverage (< 20 % of the video)"
+  },
+  "unavailable_stages": {
+    "coordinate_mapping": "unavailable: no pitch calibration for this footage",
+    "trajectory_cleaning": "unavailable: no pitch calibration for this footage",
+    "movement_kpis": "unavailable: no pitch calibration for this footage",
+    "heatmaps": "unavailable: no pitch calibration for this footage",
+    "team_tactics": "unavailable: no pitch calibration for this footage (and team labels are insufficient)",
+    "pdf_report": "unavailable: the production report needs movement analytics"
+  },
+  "timings": {
+    "detection": {
+      "seconds": 7038.382689245016,
+      "cpu_seconds": 40552.42112400001
+    },
+    "tracking": {
+      "seconds": 4.518066374992486,
+      "cpu_seconds": 3.894521000001987
+    },
+    "team_classification": {
+      "seconds": 68.58667997299926,
+      "cpu_seconds": 63.30850900000223
+    }
+  },
+  "total_seconds": 7113.655684152007,
+  "peak_rss_mb": 1223.17578125,
+  "timings_note": "Detection wall and CPU times include about an hour of Windows connected standby (10:29-11:25, 11:28-11:31 and 12:03-12:05 UTC); the clean rate on pilot frames is 0.56 s per inferred frame (about 25 minutes for the pilot)."
+}

@@ -1,0 +1,178 @@
+{
+  "repository": "SoccerNet/SoccerNet_raw_HQ",
+  "revision": "462c8ed7da5784d606c6173efe93aa90cc15fea1",
+  "branch": "videos-HQ",
+  "match_identifier": "italy_serie-a/2016-2017/2016-09-20 - 21-45 AC Milan 2 - 0 Lazio",
+  "league": "italy_serie-a",
+  "season": "2016-2017",
+  "game": "2016-09-20 - 21-45 AC Milan 2 - 0 Lazio",
+  "files": {
+    "1_HQ.mkv": {
+      "remote_path": "italy_serie-a/2016-2017/2016-09-20 - 21-45 AC Milan 2 - 0 Lazio/1_HQ.mkv",
+      "bytes": 3048604594,
+      "sha256": "e6cd74faed0aa3d9549dd7abd240511538abf63c588db2a14a08f5750f8d07b9",
+      "sha256_matches_hub_lfs_metadata": true,
+      "kickoff_offset_seconds_video_ini": 430.0,
+      "measured_fps": 17.438485967086063,
+      "missing_frames_percent_vs_nominal": 30.246056131655752,
+      "codec": "h264",
+      "profile": "High",
+      "pixel_format": "yuv420p",
+      "field_order": "progressive",
+      "width": 1920,
+      "height": 1080,
+      "display_aspect_ratio": "16:9",
+      "fps": 25.0,
+      "fps_fraction": "25",
+      "duration_seconds": 3413.083,
+      "frame_count": 59519,
+      "frame_count_method": "ffprobe -count_packets (video packets)",
+      "container": "matroska,webm",
+      "bit_rate": 7145691,
+      "audio_streams": 1,
+      "decode_checks": {
+        "first": {
+          "seconds": 0.0,
+          "decoded": true,
+          "shape": [
+            1080,
+            1920,
+            3
+          ]
+        },
+        "middle": {
+          "seconds": 1706.542,
+          "decoded": true,
+          "shape": [
+            1080,
+            1920,
+            3
+          ]
+        },
+        "final": {
+          "seconds": 3413.003,
+          "decoded": true,
+          "shape": [
+            1080,
+            1920,
+            3
+          ]
+        }
+      }
+    },
+    "2_HQ.mkv": {
+      "remote_path": "italy_serie-a/2016-2017/2016-09-20 - 21-45 AC Milan 2 - 0 Lazio/2_HQ.mkv",
+      "bytes": 2885556870,
+      "sha256": "540da2e1060dabba7f5c2ff735184f019915927d8fcfb42dbd83ae7a279da2fd",
+      "sha256_matches_hub_lfs_metadata": true,
+      "kickoff_offset_seconds_video_ini": 116.0,
+      "measured_fps": 17.43097124088445,
+      "missing_frames_percent_vs_nominal": 30.276115036462205,
+      "codec": "h264",
+      "profile": "High",
+      "pixel_format": "yuv420p",
+      "field_order": "progressive",
+      "width": 1920,
+      "height": 1080,
+      "display_aspect_ratio": "16:9",
+      "fps": 25.0,
+      "fps_fraction": "25",
+      "duration_seconds": 3095.123,
+      "frame_count": 53951,
+      "frame_count_method": "ffprobe -count_packets (video packets)",
+      "container": "matroska,webm",
+      "bit_rate": 7458332,
+      "audio_streams": 1,
+      "decode_checks": {
+        "first": {
+          "seconds": 0.0,
+          "decoded": true,
+          "shape": [
+            1080,
+            1920,
+            3
+          ]
+        },
+        "middle": {
+          "seconds": 1547.562,
+          "decoded": true,
+          "shape": [
+            1080,
+            1920,
+            3
+          ]
+        },
+        "final": {
+          "seconds": 3095.043,
+          "decoded": true,
+          "shape": [
+            1080,
+            1920,
+            3
+          ]
+        }
+      }
+    },
+    "video.ini": {
+      "remote": "italy_serie-a/2016-2017/2016-09-20 - 21-45 AC Milan 2 - 0 Lazio/video.ini",
+      "local": null,
+      "bytes": 72,
+      "sha256": "dc9b6862fd17f835f0df17323e956c006792cacf7c80d43c4488175a1760c882",
+      "matches_hub_metadata": true,
+      "download_seconds": 1.9
+    }
+  },
+  "total_bytes": 5934161536,
+  "retrieval_date": "2026-10-13",
+  "licence": "SoccerNet NDA (gated; research and non-commercial use only; no redistribution of videos, clips or frames). Hub card licence: other.",
+  "local_folder": "data/external/soccernet_raw_hq/2016-09-20_ac-milan_2-0_lazio",
+  "purpose": "FOOTLYTICS new-match application test",
+  "pilot_segment": {
+    "source_half_seconds": [
+      430.0,
+      730.0
+    ],
+    "frames": 5300,
+    "filters": null,
+    "timing": "source frame timestamps kept (no frames duplicated or dropped)",
+    "encoder": "-c:v libx264 -preset veryfast -crf 18 -threads 4 -pix_fmt yuv420p -movflags +faststart -an",
+    "width": 1920,
+    "height": 1080,
+    "fps": 17.66902253633818,
+    "measured_fps": 17.66902253633818,
+    "duration_seconds": 299.96,
+    "codec": "h264",
+    "half": 1,
+    "path": "storage/evaluation/soccernet-match/pilot.mp4",
+    "camera": {
+      "frames_analyzed": 5300,
+      "seconds_analyzed": 299.92,
+      "frame_interval_ms": {
+        "share_40_ms_percent": 72.16455935082091,
+        "share_over_50_ms_percent": 27.835440649179088,
+        "max": 240.00000000006594
+      },
+      "shot_cuts_detected": 37,
+      "cuts_per_minute": 7.401973859695919,
+      "median_shot_seconds": 3.4000000000000057,
+      "longest_shot_seconds": 34.239999999999995,
+      "cut_method": "HSV histogram Bhattacharyya distance > 0.45 between consecutive frames (approximate)",
+      "pan_pixels_per_second_640px": {
+        "median": 32.95207059998479,
+        "p90": 165.93724607089192
+      },
+      "static_share_percent": 28.47399829497016,
+      "zoom_change_share_percent": 59.7612958226769,
+      "motion_method": "ORB + RANSAC similarity between samples at least 0.2 s apart within a shot, at 640x360; static = under 3 px/s",
+      "green_pitch_fraction": {
+        "median": 0.7453472222222223,
+        "share_below_0_3_percent": 15.720164609053496
+      },
+      "green_method": "HSV hue 30-90, saturation and value >= 40, sampled at 5 Hz; below 0.3 suggests a close-up, crowd or replay graphic"
+    }
+  },
+  "notes": [
+    "Credentials are not recorded. Frames and clips stay in git-ignored storage.",
+    "video.ini start_time_second is the kick-off offset of each half in the HQ file."
+  ]
+}
