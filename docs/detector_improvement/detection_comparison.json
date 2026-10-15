@@ -1,0 +1,307 @@
+{
+ "generated_at": "2026-10-14T06:37:42.426487+00:00",
+ "window": "SoccerTrack 2022 recording 20200220_1, capture 300-600 s (development window)",
+ "processed_frames": 4500,
+ "common_frames": "identical: every second frame of the same processing video for both models",
+ "baseline_reproduced_exactly": true,
+ "results": {
+  "yolo11n": {
+   "metrics": {
+    "available": true,
+    "clips": 1,
+    "annotated_frames": 4500,
+    "ground_truth_boxes": 98974,
+    "predicted_boxes": 54898,
+    "ignored_predictions": 0,
+    "tp": 37883,
+    "fp": 17015,
+    "fn": 61091,
+    "precision": 0.6900615687274582,
+    "recall": 0.38275708772000727,
+    "f1": 0.49239627742539255,
+    "mean_matched_iou": 0.6512042072174292,
+    "ap50": 0.28254973473739914,
+    "ap50_protocol": "All-points interpolated AP at IoU 0.50 over saved confidence-filtered predictions; not COCO mAP",
+    "reported_confidence_threshold": 0.25,
+    "excluded_tracking_candidates": 23373
+   },
+   "recall_by_stratum": {
+    "height_large": {
+     "ground_truth_boxes": 15881,
+     "share_of_boxes_percent": 16.045628144765292,
+     "recall": 0.6910773880737989
+    },
+    "height_medium": {
+     "ground_truth_boxes": 59782,
+     "share_of_boxes_percent": 60.40172166427546,
+     "recall": 0.4376400923354856
+    },
+    "height_small": {
+     "ground_truth_boxes": 23311,
+     "share_of_boxes_percent": 23.55265019095924,
+     "recall": 0.03195916091115782
+    },
+    "region_far": {
+     "ground_truth_boxes": 24498,
+     "share_of_boxes_percent": 24.751955058904358,
+     "recall": 0.014205241244183198
+    },
+    "region_middle": {
+     "ground_truth_boxes": 45830,
+     "share_of_boxes_percent": 46.305090225715844,
+     "recall": 0.3820859698887192
+    },
+    "region_near": {
+     "ground_truth_boxes": 28646,
+     "share_of_boxes_percent": 28.9429547153798,
+     "recall": 0.69901556936396
+    }
+   },
+   "reported_predictions": 54898,
+   "stored_predictions": 78271,
+   "processed_frames": 4500,
+   "detection_seconds": 883.0380353920045,
+   "detection_cpu_seconds": 7021.2366440000005,
+   "run_peak_rss_mb": 702.7421875,
+   "run_scope": "full pipeline process"
+  },
+  "yolo11s": {
+   "metrics": {
+    "available": true,
+    "clips": 1,
+    "annotated_frames": 4500,
+    "ground_truth_boxes": 98974,
+    "predicted_boxes": 73180,
+    "ignored_predictions": 0,
+    "tp": 55399,
+    "fp": 17781,
+    "fn": 43575,
+    "precision": 0.7570237769882482,
+    "recall": 0.5597328591347223,
+    "f1": 0.6435981737281736,
+    "mean_matched_iou": 0.672026885544207,
+    "ap50": 0.4502911477942321,
+    "ap50_protocol": "All-points interpolated AP at IoU 0.50 over saved confidence-filtered predictions; not COCO mAP",
+    "reported_confidence_threshold": 0.25,
+    "excluded_tracking_candidates": 15977
+   },
+   "recall_by_stratum": {
+    "height_large": {
+     "ground_truth_boxes": 15881,
+     "share_of_boxes_percent": 16.045628144765292,
+     "recall": 0.7545494616208047
+    },
+    "height_medium": {
+     "ground_truth_boxes": 59782,
+     "share_of_boxes_percent": 60.40172166427546,
+     "recall": 0.6758388812686092
+    },
+    "height_small": {
+     "ground_truth_boxes": 23311,
+     "share_of_boxes_percent": 23.55265019095924,
+     "recall": 0.1292522843292866
+    },
+    "region_far": {
+     "ground_truth_boxes": 24498,
+     "share_of_boxes_percent": 24.751955058904358,
+     "recall": 0.10135521267042208
+    },
+    "region_middle": {
+     "ground_truth_boxes": 45830,
+     "share_of_boxes_percent": 46.305090225715844,
+     "recall": 0.6545712415448396
+    },
+    "region_near": {
+     "ground_truth_boxes": 28646,
+     "share_of_boxes_percent": 28.9429547153798,
+     "recall": 0.8000069817775606
+    }
+   },
+   "reported_predictions": 73180,
+   "stored_predictions": 89157,
+   "processed_frames": 4500,
+   "detection_seconds": 1598.1369950340013,
+   "detection_cpu_seconds": 12740.126175,
+   "run_peak_rss_mb": 821.015625,
+   "run_scope": "detection-only process"
+  }
+ },
+ "comparison": [
+  {
+   "metric": "Precision",
+   "yolo11n": 0.6900615687274582,
+   "yolo11s": 0.7570237769882482,
+   "absolute_change": 0.06696220826079002,
+   "relative_change": 0.09703801993244597
+  },
+  {
+   "metric": "Recall",
+   "yolo11n": 0.38275708772000727,
+   "yolo11s": 0.5597328591347223,
+   "absolute_change": 0.176975771414715,
+   "relative_change": 0.4623709843465407
+  },
+  {
+   "metric": "F1",
+   "yolo11n": 0.49239627742539255,
+   "yolo11s": 0.6435981737281736,
+   "absolute_change": 0.15120189630278108,
+   "relative_change": 0.3070735974962586
+  },
+  {
+   "metric": "AP50",
+   "yolo11n": 0.28254973473739914,
+   "yolo11s": 0.4502911477942321,
+   "absolute_change": 0.167741413056833,
+   "relative_change": 0.593670396515259
+  },
+  {
+   "metric": "TP",
+   "yolo11n": 37883,
+   "yolo11s": 55399,
+   "absolute_change": 17516,
+   "relative_change": 0.46237098434654067
+  },
+  {
+   "metric": "FP",
+   "yolo11n": 17015,
+   "yolo11s": 17781,
+   "absolute_change": 766,
+   "relative_change": 0.045019100793417574
+  },
+  {
+   "metric": "FN",
+   "yolo11n": 61091,
+   "yolo11s": 43575,
+   "absolute_change": -17516,
+   "relative_change": -0.28671981142885206
+  },
+  {
+   "metric": "Mean matched IoU",
+   "yolo11n": 0.6512042072174292,
+   "yolo11s": 0.672026885544207,
+   "absolute_change": 0.020822678326777755,
+   "relative_change": 0.03197565079585752
+  },
+  {
+   "metric": "Small recall (< 12 px)",
+   "yolo11n": 0.03195916091115782,
+   "yolo11s": 0.1292522843292866,
+   "absolute_change": 0.09729312341812876,
+   "relative_change": 3.0442953020134222
+  },
+  {
+   "metric": "Medium recall (12-24 px)",
+   "yolo11n": 0.4376400923354856,
+   "yolo11s": 0.6758388812686092,
+   "absolute_change": 0.23819878893312363,
+   "relative_change": 0.5442800902037227
+  },
+  {
+   "metric": "Large recall (>= 24 px)",
+   "yolo11n": 0.6910773880737989,
+   "yolo11s": 0.7545494616208047,
+   "absolute_change": 0.06347207354700579,
+   "relative_change": 0.09184510250569466
+  },
+  {
+   "metric": "Near recall",
+   "yolo11n": 0.69901556936396,
+   "yolo11s": 0.8000069817775606,
+   "absolute_change": 0.10099141241360055,
+   "relative_change": 0.14447662804634445
+  },
+  {
+   "metric": "Middle recall",
+   "yolo11n": 0.3820859698887192,
+   "yolo11s": 0.6545712415448396,
+   "absolute_change": 0.2724852716561204,
+   "relative_change": 0.7131517331962766
+  },
+  {
+   "metric": "Far recall",
+   "yolo11n": 0.014205241244183198,
+   "yolo11s": 0.10135521267042208,
+   "absolute_change": 0.08714997142623888,
+   "relative_change": 6.135057471264369
+  },
+  {
+   "metric": "Reported predictions per frame",
+   "yolo11n": 12.199555555555555,
+   "yolo11s": 16.26222222222222,
+   "absolute_change": 4.062666666666665,
+   "relative_change": 0.33301759626944505
+  },
+  {
+   "metric": "Stored boxes per frame (incl. candidates)",
+   "yolo11n": 17.393555555555555,
+   "yolo11s": 19.812666666666665,
+   "absolute_change": 2.4191111111111105,
+   "relative_change": 0.13908088564091423
+  },
+  {
+   "metric": "Detection seconds per processed frame (full run)",
+   "yolo11n": 0.19623067453155657,
+   "yolo11s": 0.3551415544520003,
+   "absolute_change": 0.15891087992044373,
+   "relative_change": 0.8098167134154588
+  },
+  {
+   "metric": "Detection CPU seconds per processed frame (full run)",
+   "yolo11n": 1.5602748097777779,
+   "yolo11s": 2.83113915,
+   "absolute_change": 1.270864340222222,
+   "relative_change": 0.8145131436193761
+  },
+  {
+   "metric": "Inference seconds per frame (benchmark)",
+   "yolo11n": 0.15363760943776772,
+   "yolo11s": 0.3471942108211806,
+   "absolute_change": 0.1935566013834129,
+   "relative_change": 1.2598256513605461
+  },
+  {
+   "metric": "Peak memory MB (benchmark process)",
+   "yolo11n": 911.55078125,
+   "yolo11s": 1041.71484375,
+   "absolute_change": 130.1640625,
+   "relative_change": 0.14279408802821428
+  }
+ ],
+ "gate": {
+  "written_at": "2026-10-13T18:28:53.074663+00:00",
+  "written_before": "any YOLO11s detection, benchmark or evaluation",
+  "baseline_yolo11n": {
+   "precision": 0.6900615687274582,
+   "recall": 0.38275708772000727,
+   "small_recall": 0.03195916091115782,
+   "far_recall": 0.014205241244183198
+  },
+  "criteria": {
+   "precision_floor": 0.6,
+   "max_precision_drop": 0.1,
+   "overall_recall_gain": 0.05,
+   "small_recall_target": 0.1,
+   "far_recall_target": 0.1
+  },
+  "rule": "YOLO11s passes only if precision >= max(precision_floor, baseline precision - max_precision_drop) AND at least one of: recall >= baseline recall + overall_recall_gain; small recall >= small_recall_target; far recall >= far_recall_target. Otherwise stop: no tracking run, model size alone is not the solution.",
+  "strata": "unchanged from the validation: box height small < 12, medium 12-24, large >= 24 px (processing video); thirds of the pitch width from the camera-side touchline"
+ },
+ "decision": {
+  "precision_needed": 0.6,
+  "recall_needed": 0.43275708772000726,
+  "checks": {
+   "precision_usable": true,
+   "overall_recall_gain": true,
+   "small_recall_target": true,
+   "far_recall_target": true
+  },
+  "passed": true
+ },
+ "evaluation_runtime": {
+  "seconds": 6.453131109010428,
+  "cpu_seconds": 5.822692999999999,
+  "started_utc": "2026-10-14T06:37:35.973333+00:00",
+  "ended_utc": "2026-10-14T06:37:42.426468+00:00"
+ }
+}

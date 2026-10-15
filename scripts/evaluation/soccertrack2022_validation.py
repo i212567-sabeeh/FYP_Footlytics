@@ -1067,24 +1067,12 @@ def progress_printer(name: str):
     return report
 
 
-def run_pipeline(args) -> int:
-    """Detection -> ByteTrack -> coordinate mapping -> trajectory cleaning ->
-    player analytics with the production functions and artifact writers."""
-    record = json.loads(VIDEO_RECORD.read_text(encoding="utf-8"))
-    if sha256(VIDEO) != record["output"]["sha256"]:
-        raise SystemExit("The processing video changed")
-    if RUN.exists():
-        raise SystemExit(f"{RUN} exists; results are kept (choose a new folder)")
-    settings = detector_settings(RUN / "storage")
-    geometry = Geometry()
-    calibration = calibration_inputs(geometry)
-    facts = record["output"]
+def detection_stage(
+    settings: Settings, calibration: dict, placeholder_time: str, timings: dict
+) -> tuple[dict, str, str]:
+    """Production detection of the processing video into
+    ``settings.storage_dir``: (summary, artifact path, device)."""
     width, height = PROCESSING_SIZE
-    duration = facts["frames"] / CAPTURE_FPS
-    placeholder_time = datetime.now(UTC).isoformat()
-    RUN.mkdir(parents=True)
-    timings, started_all = {}, time.monotonic()
-
     started = begin()
     detector = YoloPlayerDetector(settings)
     with DetectionArtifact(settings, MATCH_ID, VIDEO_ID, DETECTION_JOB, 0) as artifact:
@@ -1120,8 +1108,18 @@ def run_pipeline(args) -> int:
         detection_path = artifact.publish()
         artifact.keep()
     stage(timings, "detection", *started)
-    detection_summary = DetectionSummary.model_validate(detection)
+    return detection, detection_path, detector.device
 
+
+def tracking_stage(
+    settings: Settings,
+    detection_summary: DetectionSummary,
+    detection_path: str,
+    timings: dict,
+) -> tuple[dict, str]:
+    """Production ByteTrack over the saved detection artifact
+    ``settings.storage_dir / detection_path``: (summary, artifact path)."""
+    width, height = PROCESSING_SIZE
     started = begin()
     tracker = ByteTrackTracker(
         settings,
@@ -1135,7 +1133,7 @@ def run_pipeline(args) -> int:
             settings.storage_dir / detection_path,
             detection_summary,
             tracker,
-            duration=duration,
+            duration=detection_summary.decoded_frames / CAPTURE_FPS,
             write_frame=artifact.write_tracks,
             progress=progress_printer("tracking"),
         )
@@ -1162,6 +1160,32 @@ def run_pipeline(args) -> int:
         tracks_path = artifact.publish()
         artifact.keep()
     stage(timings, "tracking", *started)
+    return tracking, tracks_path
+
+
+def run_pipeline(args) -> int:
+    """Detection -> ByteTrack -> coordinate mapping -> trajectory cleaning ->
+    player analytics with the production functions and artifact writers."""
+    record = json.loads(VIDEO_RECORD.read_text(encoding="utf-8"))
+    if sha256(VIDEO) != record["output"]["sha256"]:
+        raise SystemExit("The processing video changed")
+    if RUN.exists():
+        raise SystemExit(f"{RUN} exists; results are kept (choose a new folder)")
+    settings = detector_settings(RUN / "storage")
+    geometry = Geometry()
+    calibration = calibration_inputs(geometry)
+    facts = record["output"]
+    duration = facts["frames"] / CAPTURE_FPS
+    placeholder_time = datetime.now(UTC).isoformat()
+    RUN.mkdir(parents=True)
+    timings, started_all = {}, time.monotonic()
+    detection, detection_path, device = detection_stage(
+        settings, calibration, placeholder_time, timings
+    )
+    detection_summary = DetectionSummary.model_validate(detection)
+    tracking, tracks_path = tracking_stage(
+        settings, detection_summary, detection_path, timings
+    )
     tracking_summary = TrackingSummary.model_validate(tracking)
 
     started = begin()
@@ -1317,7 +1341,7 @@ def run_pipeline(args) -> int:
             "torch_threads": torch.get_num_threads(),
             "torch": torch.__version__,
             "python": platform.python_version(),
-            "device": detector.device,
+            "device": device,
         },
     }
     (RUN / "run.json").write_text(
@@ -1416,15 +1440,20 @@ def write_table(path: Path, rows: list[dict]) -> None:
         )
 
 
-def load_outputs(run: dict) -> SimpleNamespace:
-    storage = RUN / "storage"
+def read_detections(path: Path) -> dict[int, list]:
+    """Processing frame -> [(corner box, confidence)] of a detection artifact."""
     detections: dict[int, list] = defaultdict(list)
-    for row in read_rows(storage / run["detection"]["artifact"]):
+    for row in read_rows(path):
         detections[int(row["frame_number"])].append(
             (row_box(row), float(row["confidence"]))
         )
+    return detections
+
+
+def read_tracks(path: Path) -> dict[int, list]:
+    """Processing frame -> track observations of a tracking artifact."""
     tracks: dict[int, list] = defaultdict(list)
-    for row in read_rows(storage / run["tracking"]["artifact"]):
+    for row in read_rows(path):
         tracks[int(row["frame_number"])].append(
             SimpleNamespace(
                 track=int(row["track_id"]),
@@ -1433,6 +1462,13 @@ def load_outputs(run: dict) -> SimpleNamespace:
                 timestamp=float(row["timestamp_seconds"]),
             )
         )
+    return tracks
+
+
+def load_outputs(run: dict) -> SimpleNamespace:
+    storage = RUN / "storage"
+    detections = read_detections(storage / run["detection"]["artifact"])
+    tracks = read_tracks(storage / run["tracking"]["artifact"])
     coordinates = {
         (int(row["frame_number"]), int(row["track_id"])): (
             float(row["pitch_x"]),
@@ -1476,6 +1512,402 @@ def load_outputs(run: dict) -> SimpleNamespace:
         sprints=sprints,
         players=read_rows(RUN / "players.csv"),
     )
+
+
+def ground_truth(
+    geometry: Geometry, boxes: dict, processed: list[int]
+) -> tuple[dict[int, list], float, dict[Identity, int]]:
+    """Per processed frame: (player code, corner box, foot in metres); the
+    camera-side touchline y; the player codes."""
+    identities = sorted({i for frame in boxes.values() for i in frame})
+    codes = {i: code_of(i) for i in identities}
+    gt: dict[int, list] = {}
+    for k in processed:
+        items = sorted(boxes.get(k, {}).items())
+        feet = (
+            apply_homography(geometry.h_wide, np.array([foot(b) for _, b in items]))
+            if items
+            else np.empty((0, 2))
+        )
+        gt[k] = [
+            (codes[i], corners(b), (float(p[0]), float(p[1])))
+            for (i, b), p in zip(items, feet, strict=True)
+        ]
+    bottom = apply_homography(
+        geometry.h_wide, np.array([[PROCESSING_SIZE[0] / 2, PROCESSING_SIZE[1] - 1]])
+    )[0]
+    return gt, PITCH[1] if bottom[1] > PITCH[1] / 2 else 0.0, codes
+
+
+def region_of(point, camera_y: float) -> str:
+    """Third of the pitch width, counted from the camera-side touchline."""
+    depth = abs(point[1] - camera_y)
+    third = PITCH[1] / 3
+    return "near" if depth < third else "middle" if depth < 2 * third else "far"
+
+
+def clip_data(gt: dict, detections, tracks, processed: list[int], video: dict):
+    """The window as Phase 15 evaluation input (tracks optional)."""
+    total = len(WIDE_LABELS) * CLIP_FRAMES
+    annotation_digest = hashlib.sha256(
+        "".join(sha256(wide_paths(label)[1]) for label in WIDE_LABELS).encode()
+    ).hexdigest()
+    annotations = FileRef(
+        path="data/external/soccertrack_2022/wide_view/annotations (12 clips; "
+        "sha256 of their digests)",
+        sha256=annotation_digest,
+    )
+    return ClipData(
+        clip=Clip(
+            clip_id="soccertrack-2022-20200220-1-300-600",
+            video=FileRef(path=video["path"], sha256=video["sha256"]),
+            frames=annotations,
+            annotations=annotations,
+            fps=CAPTURE_FPS,
+            frame_count=total,
+            width=PROCESSING_SIZE[0],
+            height=PROCESSING_SIZE[1],
+            duration_seconds=total / CAPTURE_FPS,
+            football_format="11v11",
+            conditions="SoccerTrack 2022 fixed wide view (rectified fisheye "
+            "panorama), 2560 px processing video",
+            pitch_length_metres=PITCH[0],
+            pitch_width_metres=PITCH[1],
+        ),
+        frames=[Frame(k, k / CAPTURE_FPS, True) for k in processed],
+        annotations=[
+            Observation(k, k / CAPTURE_FPS, b, track_id=str(c))
+            for k in processed
+            for c, b, _ in gt[k]
+        ],
+        detections=[
+            Observation(k, k / CAPTURE_FPS, b, confidence=c)
+            for k in processed
+            for b, c in detections.get(k, [])
+        ],
+        tracks=None
+        if tracks is None
+        else [
+            Observation(k, k / CAPTURE_FPS, t.box, track_id=str(t.track))
+            for k in processed
+            for t in tracks.get(k, [])
+        ],
+    )
+
+
+def detection_section(
+    gt: dict,
+    detections,
+    processed: list[int],
+    confidence: float,
+    camera_y: float,
+    video: dict,
+) -> dict:
+    """Phase T: IoU 0.5 detection metrics (Phase 15 code) and recall by box
+    height and pitch region; ``reported`` holds the boxes >= ``confidence``."""
+    reported = {
+        k: [b for b, c in detections.get(k, []) if c >= confidence] for k in processed
+    }
+    metrics = evaluate_detection(
+        [clip_data(gt, detections, None, processed, video)], IOU, confidence
+    )
+    strata, found = Counter(), Counter()
+    for k in processed:
+        hits = {
+            a for a, _, _ in match_boxes([b for _, b, _ in gt[k]], reported[k], IOU)
+        }
+        for index, (_, b, point) in enumerate(gt[k]):
+            height = b[3] - b[1]
+            size = next(n for n, low, high in HEIGHT_BINS if low <= height < high)
+            for key in (f"height_{size}", f"region_{region_of(point, camera_y)}"):
+                strata[key] += 1
+                found[key] += index in hits
+    return {
+        "metrics": metrics,
+        "recall_by_stratum": {
+            key: {
+                "ground_truth_boxes": strata[key],
+                "share_of_boxes_percent": 100
+                * strata[key]
+                / sum(
+                    v for k, v in strata.items() if k.split("_")[0] == key.split("_")[0]
+                ),
+                "recall": found[key] / strata[key],
+            }
+            for key in sorted(strata)
+        },
+        "reported": reported,
+    }
+
+
+def tracking_section(
+    gt: dict,
+    detections,
+    tracks,
+    processed: list[int],
+    stride: int,
+    reported: dict,
+    video: dict,
+) -> dict:
+    """Phase U: IoU tracking metrics (Phase 15 code), track durations and
+    per-player identity coverage (one-to-one IoU association per frame; several
+    tracks may cover one player; no stitching). ``reported`` holds the reported
+    detections per frame."""
+    step_seconds = stride / CAPTURE_FPS
+    tracking_iou, _ = evaluate_tracking(
+        [clip_data(gt, detections, tracks, processed, video)], IOU
+    )
+    pairs = []
+    for k in processed:
+        frame_tracks = tracks.get(k, [])
+        for a, b, overlap in match_boxes(
+            [g[1] for g in gt[k]], [t.box for t in frame_tracks], IOU
+        ):
+            pairs.append((k, gt[k][a][0], frame_tracks[b].track, overlap))
+    identity = {(k, track): c for k, c, track, _ in pairs}
+    track_of = {(k, c): track for k, c, track, _ in pairs}
+    visible = Counter(c for k in processed for c, _, _ in gt[k])
+    coverage = identity_coverage(visible, [(k, c, t) for k, c, t, _ in pairs])
+    lifespans = track_lifespans(
+        (t.track, t.timestamp) for k in processed for t in tracks.get(k, [])
+    )
+    spans_seconds = np.array(list(lifespans.values()))
+    reported_total = sum(len(reported[k]) for k in processed)
+    entering = sum(
+        len(match_boxes(reported[k], [t.box for t in tracks.get(k, [])], IOU))
+        for k in processed
+    )
+    longest_run: dict[int, float] = defaultdict(float)
+    tracks_per_player: dict[int, set] = defaultdict(set)
+    for c in visible:
+        current, previous = 0, None
+        for k in processed:
+            track = track_of.get((k, c))
+            if track is not None:
+                tracks_per_player[c].add(track)
+            current = (
+                current + 1
+                if track is not None and track == previous
+                else int(track is not None)
+            )
+            previous = track
+            longest_run[c] = max(longest_run[c], (current - 1) * step_seconds)
+    summary = {
+        "iou_metrics": tracking_iou,
+        "ground_truth_identities": len(visible),
+        "predicted_track_ids": len(lifespans),
+        "total_track_observations": sum(len(tracks.get(k, [])) for k in processed),
+        "track_duration_seconds": {
+            "mean": float(spans_seconds.mean()),
+            "median": float(np.median(spans_seconds)),
+            "p25": float(np.percentile(spans_seconds, 25)),
+            "p75": float(np.percentile(spans_seconds, 75)),
+            "p90": float(np.percentile(spans_seconds, 90)),
+            "max": float(spans_seconds.max()),
+        },
+        "tracks_shorter_than_percent": {
+            f"{limit:g}s": float(100 * np.mean(spans_seconds < limit))
+            for limit in (2.0, 5.0, 15.0)
+        },
+        "identity_coverage": coverage_summary(coverage),
+        "detections_entering_tracks_percent": 100 * entering / max(1, reported_total),
+        "association": f"one-to-one IoU >= {IOU:g} between ground-truth and track "
+        "boxes on every processed frame; several tracks may cover one player; "
+        "no stitching",
+    }
+    return {
+        "summary": summary,
+        "pairs": pairs,
+        "identity": identity,
+        "track_of": track_of,
+        "visible": visible,
+        "coverage": coverage,
+        "lifespans": lifespans,
+        "longest_run": longest_run,
+        "tracks_per_player": tracks_per_player,
+        "reported_total": reported_total,
+    }
+
+
+BREAK_NAMES = {
+    "A": "detection absent beyond tracker memory",
+    "B": "usable detection present but association failed (new track)",
+    "C": "short detection gap within tracker memory (new track)",
+    "D": "handover to another existing Track ID",
+    "E": "identity swap with a nearby player",
+    "F": "other (player not annotated during the gap)",
+}
+
+
+def break_section(
+    gt: dict,
+    detections,
+    tracks,
+    processed: list[int],
+    stride: int,
+    pairs: list,
+    visible: Counter,
+    memory: int,
+    low_threshold: float,
+    camera_y: float,
+) -> tuple[dict, list[dict]]:
+    """Phase V: each change of a player's matched track, classified with the
+    precedence E > D > F > A > C > B (``memory``: tracker memory in updates;
+    a usable detection is stored at ``low_threshold`` or above)."""
+    step_seconds = stride / CAPTURE_FPS
+    spans: dict[int, tuple[int, int]] = {}
+    for k in processed:
+        for t in tracks.get(k, []):
+            spans[t.track] = (spans.get(t.track, (k, k))[0], k)
+    transitions = identity_transitions(
+        [(k, c, t) for k, c, t, _ in pairs], spans, stride, memory * stride
+    )
+    usable, usable_loose = set(), set()
+    for k in processed:
+        stored = [b for b, c in detections.get(k, []) if c >= low_threshold]
+        for found, threshold in ((usable, IOU), (usable_loose, LOOSE_IOU)):
+            found.update(
+                (k, gt[k][a][0])
+                for a, _, _ in match_boxes([g[1] for g in gt[k]], stored, threshold)
+            )
+    position_of = {(k, c): p for k in processed for c, _, p in gt[k]}
+    matches_of_track: dict[int, list] = defaultdict(list)
+    for k, c, track, _ in pairs:
+        matches_of_track[track].append((k, c))
+    breaks = []
+    for item in transitions:
+        gap = range(item.previous_frame + stride, item.frame, stride)
+        present = [(f, item.reference_id) in usable for f in gap]
+        annotated = all((f, item.reference_id) in position_of for f in gap)
+        absence = longest_absence(present)
+        earlier = [
+            (f, c)
+            for f, c in matches_of_track[item.track]
+            if item.frame - memory * stride <= f < item.frame
+        ]
+        separation = None
+        if earlier and earlier[-1][1] != item.reference_id:
+            f, other = earlier[-1]
+            here, there = (
+                position_of.get((f, item.reference_id)),
+                position_of.get((f, other)),
+            )
+            if here and there:
+                separation = math.dist(here, there)
+        if separation is not None and separation <= NEARBY_METRES:
+            category = "E"
+        elif not item.new_track:
+            category = "D"
+        elif not annotated:
+            category = "F"
+        elif absence > memory:
+            category = "A"
+        elif absence:
+            category = "C"
+        else:
+            category = "B"
+        loose = longest_absence([(f, item.reference_id) in usable_loose for f in gap])
+        breaks.append(
+            {
+                "category": category,
+                "category_iou_0_3": category
+                if category in ("D", "E", "F")
+                else "A"
+                if loose > memory
+                else "C"
+                if loose
+                else "B",
+                "detections_present_iou_0_3": loose == 0 and annotated,
+                "player": item.reference_id,
+                "frame": item.frame,
+                "gap_seconds": (item.frame - item.previous_frame) / CAPTURE_FPS,
+                "timing": item.timing,
+                "new_track": item.new_track,
+                "detections_present_throughout": absence == 0 and annotated,
+                "longest_detection_absence_updates": absence,
+                "region": region_of(
+                    position_of[(item.frame, item.reference_id)], camera_y
+                ),
+                "swap_partner_distance_m": separation,
+                # Where the new track came from: its most recent earlier match.
+                "new_track_origin": "never_matched"
+                if not (
+                    history := [
+                        c for f, c in matches_of_track[item.track] if f < item.frame
+                    ]
+                )
+                else "same_player"
+                if history[-1] == item.reference_id
+                else "other_player"
+                if team_of(history[-1]) == team_of(item.reference_id)
+                else "opponent",
+                "previous_track_continued": item.previous_track_continued,
+            }
+        )
+    counts = Counter(b["category"] for b in breaks)
+    summary = {
+        "breaks": len(breaks),
+        "per_player": summarize(
+            Counter(b["player"] for b in breaks)[c] for c in visible
+        ),
+        "categories": {
+            key: {
+                "name": BREAK_NAMES[key],
+                "count": counts[key],
+                "percent": 100 * counts[key] / len(breaks) if breaks else None,
+            }
+            for key in BREAK_NAMES
+        },
+        "detections_present_throughout_percent": 100
+        * sum(b["detections_present_throughout"] for b in breaks)
+        / max(1, len(breaks)),
+        "by_category": {
+            key: {
+                "detections_present_throughout": sum(
+                    b["detections_present_throughout"] for b in own
+                ),
+                "new_track_origin": dict(Counter(b["new_track_origin"] for b in own)),
+                "detections_present_by_origin": dict(
+                    Counter(
+                        b["new_track_origin"]
+                        for b in own
+                        if b["detections_present_throughout"]
+                    )
+                ),
+                "previous_track_continued": sum(
+                    b["previous_track_continued"] for b in own
+                ),
+                "timing": dict(Counter(b["timing"] for b in own)),
+            }
+            for key in BREAK_NAMES
+            if (own := [b for b in breaks if b["category"] == key])
+        },
+        "by_region": {
+            area: dict(Counter(b["category"] for b in breaks if b["region"] == area))
+            for area in ("near", "middle", "far")
+        },
+        # Sensitivity only: a detection counts as usable from IoU 0.3 (slightly
+        # misaligned boxes on 15 px players that ByteTrack could still associate).
+        "sensitivity_usable_detection_iou_0_3": {
+            "detections_present_throughout": sum(
+                b["detections_present_iou_0_3"] for b in breaks
+            ),
+            "categories": dict(Counter(b["category_iou_0_3"] for b in breaks)),
+        },
+        "transition_summary": transition_summary(transitions, visible, CAPTURE_FPS),
+        "rules": {
+            "usable_detection": f"stored detection >= TRACK_LOW_THRESH "
+            f"({low_threshold:g}) with IoU >= {IOU:g} to the player's box",
+            "tracker_memory": f"{memory} updates ({memory * step_seconds:g} s)",
+            "E": f"the new track's last match within the tracker memory was "
+            f"another player within {NEARBY_METRES:g} m",
+            "D": "the new track existed before the previous matched frame",
+            "A_C_B": "new track: longest run of processed frames without a usable "
+            "detection > memory (A), > 0 (C), none (B)",
+            "precedence": "E > D > F > A > C > B",
+        },
+    }
+    return summary, breaks
 
 
 def run_sprints(windows: list[MovementWindow], settings: Settings):
@@ -1548,325 +1980,41 @@ def evaluate(args) -> int:
     total = len(WIDE_LABELS) * CLIP_FRAMES
     processed = list(range(0, total, stride))
     step_seconds = stride / CAPTURE_FPS
-    identities = sorted({i for frame in boxes.values() for i in frame})
-    codes = {i: code_of(i) for i in identities}
-
-    # Ground truth per processed frame: (player, corner box, foot in metres).
-    gt: dict[int, list] = {}
-    for k in processed:
-        items = sorted(boxes.get(k, {}).items())
-        feet = (
-            apply_homography(geometry.h_wide, np.array([foot(b) for _, b in items]))
-            if items
-            else np.empty((0, 2))
-        )
-        gt[k] = [
-            (codes[i], corners(b), (float(p[0]), float(p[1])))
-            for (i, b), p in zip(items, feet, strict=True)
-        ]
-    bottom = apply_homography(
-        geometry.h_wide, np.array([[PROCESSING_SIZE[0] / 2, PROCESSING_SIZE[1] - 1]])
-    )[0]
-    camera_y = PITCH[1] if bottom[1] > PITCH[1] / 2 else 0.0
+    gt, camera_y, codes = ground_truth(geometry, boxes, processed)
+    identities = sorted(codes)
 
     def region(point) -> str:
-        depth = abs(point[1] - camera_y)
-        third = PITCH[1] / 3
-        return "near" if depth < third else "middle" if depth < 2 * third else "far"
+        return region_of(point, camera_y)
 
     # Phase T: detection at IoU 0.5 (Phase 15 metric code).
-    reported = {
-        k: [b for b, c in out.detections.get(k, []) if c >= settings.yolo_confidence]
-        for k in processed
-    }
-    annotation_digest = hashlib.sha256(
-        "".join(sha256(wide_paths(label)[1]) for label in WIDE_LABELS).encode()
-    ).hexdigest()
-    annotations = FileRef(
-        path="data/external/soccertrack_2022/wide_view/annotations (12 clips; "
-        "sha256 of their digests)",
-        sha256=annotation_digest,
+    section = detection_section(
+        gt, out.detections, processed, settings.yolo_confidence, camera_y, run["video"]
     )
-    clip = ClipData(
-        clip=Clip(
-            clip_id="soccertrack-2022-20200220-1-300-600",
-            video=FileRef(path=run["video"]["path"], sha256=run["video"]["sha256"]),
-            frames=annotations,
-            annotations=annotations,
-            fps=CAPTURE_FPS,
-            frame_count=total,
-            width=PROCESSING_SIZE[0],
-            height=PROCESSING_SIZE[1],
-            duration_seconds=total / CAPTURE_FPS,
-            football_format="11v11",
-            conditions="SoccerTrack 2022 fixed wide view (rectified fisheye "
-            "panorama), 2560 px processing video",
-            pitch_length_metres=PITCH[0],
-            pitch_width_metres=PITCH[1],
-        ),
-        frames=[Frame(k, k / CAPTURE_FPS, True) for k in processed],
-        annotations=[
-            Observation(k, k / CAPTURE_FPS, b, track_id=str(c))
-            for k in processed
-            for c, b, _ in gt[k]
-        ],
-        detections=[
-            Observation(k, k / CAPTURE_FPS, b, confidence=c)
-            for k in processed
-            for b, c in out.detections.get(k, [])
-        ],
-        tracks=[
-            Observation(k, k / CAPTURE_FPS, t.box, track_id=str(t.track))
-            for k in processed
-            for t in out.tracks.get(k, [])
-        ],
+    detection, reported = section["metrics"], section["reported"]
+    detection_strata = section["recall_by_stratum"]
+    # Phases U and V: tracking, identity coverage and identity breaks.
+    tracked = tracking_section(
+        gt, out.detections, out.tracks, processed, stride, reported, run["video"]
     )
-    detection = evaluate_detection([clip], IOU, settings.yolo_confidence)
-    tracking_iou, _ = evaluate_tracking([clip], IOU)
-    strata, found = Counter(), Counter()
-    for k in processed:
-        hits = {
-            a for a, _, _ in match_boxes([b for _, b, _ in gt[k]], reported[k], IOU)
-        }
-        for index, (_, b, point) in enumerate(gt[k]):
-            height = b[3] - b[1]
-            size = next(n for n, low, high in HEIGHT_BINS if low <= height < high)
-            for key in (f"height_{size}", f"region_{region(point)}"):
-                strata[key] += 1
-                found[key] += index in hits
-    detection_strata = {
-        key: {
-            "ground_truth_boxes": strata[key],
-            "share_of_boxes_percent": 100
-            * strata[key]
-            / sum(v for k, v in strata.items() if k.split("_")[0] == key.split("_")[0]),
-            "recall": found[key] / strata[key],
-        }
-        for key in sorted(strata)
-    }
-
-    # Phase U: tracking, association and identity coverage.
-    pairs = []
-    for k in processed:
-        tracks = out.tracks.get(k, [])
-        for a, b, overlap in match_boxes(
-            [g[1] for g in gt[k]], [t.box for t in tracks], IOU
-        ):
-            pairs.append((k, gt[k][a][0], tracks[b].track, overlap))
-    identity = {(k, track): c for k, c, track, _ in pairs}
-    track_of = {(k, c): track for k, c, track, _ in pairs}
-    visible = Counter(c for k in processed for c, _, _ in gt[k])
-    coverage = identity_coverage(visible, [(k, c, t) for k, c, t, _ in pairs])
-    lifespans = track_lifespans(
-        (t.track, t.timestamp) for k in processed for t in out.tracks.get(k, [])
+    tracking, pairs = tracked["summary"], tracked["pairs"]
+    identity, track_of = tracked["identity"], tracked["track_of"]
+    visible, coverage = tracked["visible"], tracked["coverage"]
+    lifespans, longest_run = tracked["lifespans"], tracked["longest_run"]
+    tracks_per_player = tracked["tracks_per_player"]
+    reported_total = tracked["reported_total"]
+    identity_breaks, breaks = break_section(
+        gt,
+        out.detections,
+        out.tracks,
+        processed,
+        stride,
+        pairs,
+        visible,
+        run["tracking"]["summary"]["track_buffer_updates"],
+        settings.track_low_thresh,
+        camera_y,
     )
-    spans_seconds = np.array(list(lifespans.values()))
-    reported_total = sum(len(reported[k]) for k in processed)
-    entering = sum(
-        len(match_boxes(reported[k], [t.box for t in out.tracks.get(k, [])], IOU))
-        for k in processed
-    )
-    longest_run: dict[int, float] = defaultdict(float)
-    tracks_per_player: dict[int, set] = defaultdict(set)
-    for c in visible:
-        current, previous = 0, None
-        for k in processed:
-            track = track_of.get((k, c))
-            if track is not None:
-                tracks_per_player[c].add(track)
-            current = (
-                current + 1
-                if track is not None and track == previous
-                else int(track is not None)
-            )
-            previous = track
-            longest_run[c] = max(longest_run[c], (current - 1) * step_seconds)
-    tracking = {
-        "iou_metrics": tracking_iou,
-        "ground_truth_identities": len(visible),
-        "predicted_track_ids": len(lifespans),
-        "total_track_observations": sum(len(out.tracks.get(k, [])) for k in processed),
-        "track_duration_seconds": {
-            "mean": float(spans_seconds.mean()),
-            "median": float(np.median(spans_seconds)),
-            "p25": float(np.percentile(spans_seconds, 25)),
-            "p75": float(np.percentile(spans_seconds, 75)),
-            "p90": float(np.percentile(spans_seconds, 90)),
-            "max": float(spans_seconds.max()),
-        },
-        "tracks_shorter_than_percent": {
-            f"{limit:g}s": float(100 * np.mean(spans_seconds < limit))
-            for limit in (2.0, 5.0, 15.0)
-        },
-        "identity_coverage": coverage_summary(coverage),
-        "detections_entering_tracks_percent": 100 * entering / max(1, reported_total),
-        "association": f"one-to-one IoU >= {IOU:g} between ground-truth and track "
-        "boxes on every processed frame; several tracks may cover one player; "
-        "no stitching",
-    }
-
-    # Phase V: identity breaks (precedence E > D > F > A > C > B).
-    spans: dict[int, tuple[int, int]] = {}
-    for k in processed:
-        for t in out.tracks.get(k, []):
-            spans[t.track] = (spans.get(t.track, (k, k))[0], k)
-    memory = run["tracking"]["summary"]["track_buffer_updates"]
-    transitions = identity_transitions(
-        [(k, c, t) for k, c, t, _ in pairs], spans, stride, memory * stride
-    )
-    usable, usable_loose = set(), set()
-    for k in processed:
-        stored = [
-            b for b, c in out.detections.get(k, []) if c >= settings.track_low_thresh
-        ]
-        for found, threshold in ((usable, IOU), (usable_loose, LOOSE_IOU)):
-            found.update(
-                (k, gt[k][a][0])
-                for a, _, _ in match_boxes([g[1] for g in gt[k]], stored, threshold)
-            )
-    position_of = {(k, c): p for k in processed for c, _, p in gt[k]}
-    matches_of_track: dict[int, list] = defaultdict(list)
-    for k, c, track, _ in pairs:
-        matches_of_track[track].append((k, c))
-    breaks = []
-    for item in transitions:
-        gap = range(item.previous_frame + stride, item.frame, stride)
-        present = [(f, item.reference_id) in usable for f in gap]
-        annotated = all((f, item.reference_id) in position_of for f in gap)
-        absence = longest_absence(present)
-        earlier = [
-            (f, c)
-            for f, c in matches_of_track[item.track]
-            if item.frame - memory * stride <= f < item.frame
-        ]
-        separation = None
-        if earlier and earlier[-1][1] != item.reference_id:
-            f, other = earlier[-1]
-            here, there = (
-                position_of.get((f, item.reference_id)),
-                position_of.get((f, other)),
-            )
-            if here and there:
-                separation = math.dist(here, there)
-        if separation is not None and separation <= NEARBY_METRES:
-            category = "E"
-        elif not item.new_track:
-            category = "D"
-        elif not annotated:
-            category = "F"
-        elif absence > memory:
-            category = "A"
-        elif absence:
-            category = "C"
-        else:
-            category = "B"
-        loose = longest_absence([(f, item.reference_id) in usable_loose for f in gap])
-        breaks.append(
-            {
-                "category": category,
-                "category_iou_0_3": category
-                if category in ("D", "E", "F")
-                else "A"
-                if loose > memory
-                else "C"
-                if loose
-                else "B",
-                "detections_present_iou_0_3": loose == 0 and annotated,
-                "player": item.reference_id,
-                "frame": item.frame,
-                "gap_seconds": (item.frame - item.previous_frame) / CAPTURE_FPS,
-                "timing": item.timing,
-                "new_track": item.new_track,
-                "detections_present_throughout": absence == 0 and annotated,
-                "longest_detection_absence_updates": absence,
-                "region": region(position_of[(item.frame, item.reference_id)]),
-                "swap_partner_distance_m": separation,
-                # Where the new track came from: its most recent earlier match.
-                "new_track_origin": "never_matched"
-                if not (
-                    history := [
-                        c for f, c in matches_of_track[item.track] if f < item.frame
-                    ]
-                )
-                else "same_player"
-                if history[-1] == item.reference_id
-                else "other_player"
-                if team_of(history[-1]) == team_of(item.reference_id)
-                else "opponent",
-                "previous_track_continued": item.previous_track_continued,
-            }
-        )
-    names = {
-        "A": "detection absent beyond tracker memory",
-        "B": "usable detection present but association failed (new track)",
-        "C": "short detection gap within tracker memory (new track)",
-        "D": "handover to another existing Track ID",
-        "E": "identity swap with a nearby player",
-        "F": "other (player not annotated during the gap)",
-    }
-    counts = Counter(b["category"] for b in breaks)
-    identity_breaks = {
-        "breaks": len(breaks),
-        "per_player": summarize(
-            Counter(b["player"] for b in breaks)[c] for c in visible
-        ),
-        "categories": {
-            key: {
-                "name": names[key],
-                "count": counts[key],
-                "percent": 100 * counts[key] / len(breaks) if breaks else None,
-            }
-            for key in names
-        },
-        "detections_present_throughout_percent": 100
-        * sum(b["detections_present_throughout"] for b in breaks)
-        / max(1, len(breaks)),
-        "by_category": {
-            key: {
-                "detections_present_throughout": sum(
-                    b["detections_present_throughout"] for b in own
-                ),
-                "new_track_origin": dict(Counter(b["new_track_origin"] for b in own)),
-                "detections_present_by_origin": dict(
-                    Counter(
-                        b["new_track_origin"]
-                        for b in own
-                        if b["detections_present_throughout"]
-                    )
-                ),
-                "previous_track_continued": sum(
-                    b["previous_track_continued"] for b in own
-                ),
-                "timing": dict(Counter(b["timing"] for b in own)),
-            }
-            for key in names
-            if (own := [b for b in breaks if b["category"] == key])
-        },
-        "by_region": {
-            area: dict(Counter(b["category"] for b in breaks if b["region"] == area))
-            for area in ("near", "middle", "far")
-        },
-        # Sensitivity only: a detection counts as usable from IoU 0.3 (slightly
-        # misaligned boxes on 15 px players that ByteTrack could still associate).
-        "sensitivity_usable_detection_iou_0_3": {
-            "detections_present_throughout": sum(
-                b["detections_present_iou_0_3"] for b in breaks
-            ),
-            "categories": dict(Counter(b["category_iou_0_3"] for b in breaks)),
-        },
-        "transition_summary": transition_summary(transitions, visible, CAPTURE_FPS),
-        "rules": {
-            "usable_detection": f"stored detection >= TRACK_LOW_THRESH "
-            f"({settings.track_low_thresh:g}) with IoU >= {IOU:g} to the player's box",
-            "tracker_memory": f"{memory} updates ({memory * step_seconds:g} s)",
-            "E": f"the new track's last match within the tracker memory was "
-            f"another player within {NEARBY_METRES:g} m",
-            "D": "the new track existed before the previous matched frame",
-            "A_C_B": "new track: longest run of processed frames without a usable "
-            "detection > memory (A), > 0 (C), none (B)",
-            "precedence": "E > D > F > A > C > B",
-        },
-    }
+    names = BREAK_NAMES
 
     # Phase W: position against the drone (consistent drone clips only).
     t_wide = WINDOW[0] + np.array(processed) / CAPTURE_FPS

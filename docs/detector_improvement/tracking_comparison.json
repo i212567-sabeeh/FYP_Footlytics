@@ -1,0 +1,859 @@
+{
+ "generated_at": "2026-10-14T06:43:15.469279+00:00",
+ "baseline_reproduced_exactly": true,
+ "tracker": {
+  "track_high_thresh": 0.25,
+  "track_low_thresh": 0.1,
+  "track_match_thresh": 0.9,
+  "track_buffer": 30,
+  "fuse_score": true,
+  "note": "fuse_score is fixed in app.cv.tracker"
+ },
+ "tracking_runtime": {
+  "yolo11n": {
+   "seconds": 7.752982289006468,
+   "cpu_seconds": 6.853428000000349,
+   "started_utc": "2026-10-13T17:28:49.273524+00:00",
+   "ended_utc": "2026-10-13T17:28:57.026537+00:00"
+  },
+  "yolo11s": {
+   "seconds": 8.401250531955156,
+   "cpu_seconds": 7.03748,
+   "started_utc": "2026-10-14T06:40:56.247211+00:00",
+   "ended_utc": "2026-10-14T06:41:04.648471+00:00"
+  }
+ },
+ "results": {
+  "yolo11n": {
+   "tracking": {
+    "iou_metrics": {
+     "available": true,
+     "idf1": 0.12463999895981641,
+     "mota": 0.22207852567340913,
+     "motp": 0.34648694395535096,
+     "num_switches": 581,
+     "num_false_positives": 16142,
+     "num_misses": 60271,
+     "num_fragmentations": 2264,
+     "mostly_tracked": 0,
+     "mostly_lost": 7,
+     "num_frames": 4500,
+     "num_objects": 98974,
+     "num_predictions": 54845,
+     "num_unique_objects": 22,
+     "motp_units": "mean IoU distance (1-IoU); lower is better"
+    },
+    "ground_truth_identities": 22,
+    "predicted_track_ids": 470,
+    "total_track_observations": 54845,
+    "track_duration_seconds": {
+     "mean": 8.055602836879432,
+     "median": 2.900000000000004,
+     "p25": 0.7500000000000107,
+     "p75": 9.466666666666683,
+     "p90": 22.739999999999963,
+     "max": 83.6
+    },
+    "tracks_shorter_than_percent": {
+     "2s": 41.91489361702128,
+     "5s": 60.851063829787236,
+     "15s": 84.04255319148936
+    },
+    "identity_coverage": {
+     "identities": 22,
+     "best_track_share_percent": {
+      "count": 22,
+      "mean": 9.635921124521929,
+      "min": 0.044444444444444446,
+      "p25": 4.561111111111111,
+      "median": 7.177777777777777,
+      "p75": 13.705555555555556,
+      "p90": 22.45458202950381,
+      "max": 25.555555555555554
+     },
+     "any_track_share_percent": {
+      "count": 22,
+      "mean": 39.12468042065718,
+      "min": 0.044444444444444446,
+      "p25": 18.644444444444446,
+      "median": 37.77777777777778,
+      "p75": 58.90555555555556,
+      "p90": 74.86985248100135,
+      "max": 76.15555555555555
+     },
+     "fragments_per_identity": {
+      "count": 22,
+      "mean": 25.0,
+      "min": 1.0,
+      "p25": 19.25,
+      "median": 23.0,
+      "p75": 33.75,
+      "p90": 37.7,
+      "max": 47.0
+     },
+     "total_fragments": 550
+    },
+    "detections_entering_tracks_percent": 89.80472876971838,
+    "association": "one-to-one IoU >= 0.5 between ground-truth and track boxes on every processed frame; several tracks may cover one player; no stitching"
+   },
+   "identity_breaks": {
+    "breaks": 707,
+    "per_player": {
+     "count": 22,
+     "mean": 32.13636363636363,
+     "min": 0.0,
+     "p25": 20.5,
+     "median": 33.0,
+     "p75": 46.0,
+     "p90": 57.800000000000004,
+     "max": 61.0
+    },
+    "categories": {
+     "A": {
+      "name": "detection absent beyond tracker memory",
+      "count": 115,
+      "percent": 16.265912305516267
+     },
+     "B": {
+      "name": "usable detection present but association failed (new track)",
+      "count": 34,
+      "percent": 4.809052333804809
+     },
+     "C": {
+      "name": "short detection gap within tracker memory (new track)",
+      "count": 188,
+      "percent": 26.59123055162659
+     },
+     "D": {
+      "name": "handover to another existing Track ID",
+      "count": 272,
+      "percent": 38.47241867043847
+     },
+     "E": {
+      "name": "identity swap with a nearby player",
+      "count": 97,
+      "percent": 13.71994342291372
+     },
+     "F": {
+      "name": "other (player not annotated during the gap)",
+      "count": 1,
+      "percent": 0.14144271570014144
+     }
+    },
+    "detections_present_throughout_percent": 33.23903818953324,
+    "by_category": {
+     "A": {
+      "detections_present_throughout": 0,
+      "new_track_origin": {
+       "never_matched": 100,
+       "opponent": 14,
+       "other_player": 1
+      },
+      "detections_present_by_origin": {},
+      "previous_track_continued": 86,
+      "timing": {
+       "beyond_track_buffer": 115
+      }
+     },
+     "B": {
+      "detections_present_throughout": 34,
+      "new_track_origin": {
+       "never_matched": 34
+      },
+      "detections_present_by_origin": {
+       "never_matched": 34
+      },
+      "previous_track_continued": 32,
+      "timing": {
+       "within_track_buffer": 18,
+       "next_processed_frame": 16
+      }
+     },
+     "C": {
+      "detections_present_throughout": 0,
+      "new_track_origin": {
+       "never_matched": 182,
+       "other_player": 3,
+       "opponent": 3
+      },
+      "detections_present_by_origin": {},
+      "previous_track_continued": 132,
+      "timing": {
+       "beyond_track_buffer": 108,
+       "within_track_buffer": 80
+      }
+     },
+     "D": {
+      "detections_present_throughout": 159,
+      "new_track_origin": {
+       "other_player": 30,
+       "opponent": 65,
+       "never_matched": 49,
+       "same_player": 128
+      },
+      "detections_present_by_origin": {
+       "opponent": 21,
+       "never_matched": 34,
+       "same_player": 97,
+       "other_player": 7
+      },
+      "previous_track_continued": 210,
+      "timing": {
+       "within_track_buffer": 88,
+       "next_processed_frame": 148,
+       "beyond_track_buffer": 36
+      }
+     },
+     "E": {
+      "detections_present_throughout": 42,
+      "new_track_origin": {
+       "opponent": 89,
+       "other_player": 8
+      },
+      "detections_present_by_origin": {
+       "opponent": 38,
+       "other_player": 4
+      },
+      "previous_track_continued": 75,
+      "timing": {
+       "beyond_track_buffer": 28,
+       "within_track_buffer": 32,
+       "next_processed_frame": 37
+      }
+     },
+     "F": {
+      "detections_present_throughout": 0,
+      "new_track_origin": {
+       "never_matched": 1
+      },
+      "detections_present_by_origin": {},
+      "previous_track_continued": 0,
+      "timing": {
+       "beyond_track_buffer": 1
+      }
+     }
+    },
+    "by_region": {
+     "near": {
+      "D": 159,
+      "C": 47,
+      "B": 23,
+      "E": 54,
+      "A": 21,
+      "F": 1
+     },
+     "middle": {
+      "C": 139,
+      "D": 106,
+      "A": 79,
+      "B": 11,
+      "E": 43
+     },
+     "far": {
+      "A": 15,
+      "D": 7,
+      "C": 2
+     }
+    },
+    "sensitivity_usable_detection_iou_0_3": {
+     "detections_present_throughout": 329,
+     "categories": {
+      "C": 183,
+      "D": 272,
+      "B": 79,
+      "A": 75,
+      "E": 97,
+      "F": 1
+     }
+    },
+    "transition_summary": {
+     "transitions": 707,
+     "per_reference_identity": {
+      "count": 22,
+      "mean": 32.13636363636363,
+      "min": 0.0,
+      "p25": 20.5,
+      "median": 33.0,
+      "p75": 46.0,
+      "p90": 57.800000000000004,
+      "max": 61.0
+     },
+     "timing_percent": {
+      "next_processed_frame": 28.42998585572843,
+      "within_track_buffer": 30.834512022630836,
+      "beyond_track_buffer": 40.735502121640735
+     },
+     "to_new_track_percent": 50.63649222065064,
+     "to_existing_track_percent": 49.36350777934936,
+     "previous_track_continued_percent": 75.67185289957567,
+     "gap_seconds": {
+      "count": 707,
+      "mean": 3.5930221593587928,
+      "min": 0.06666666666666667,
+      "p25": 0.06666666666666667,
+      "median": 0.6,
+      "p75": 2.3666666666666667,
+      "p90": 8.346666666666662,
+      "max": 130.53333333333333
+     }
+    },
+    "rules": {
+     "usable_detection": "stored detection >= TRACK_LOW_THRESH (0.1) with IoU >= 0.5 to the player's box",
+     "tracker_memory": "15 updates (1 s)",
+     "E": "the new track's last match within the tracker memory was another player within 3 m",
+     "D": "the new track existed before the previous matched frame",
+     "A_C_B": "new track: longest run of processed frames without a usable detection > memory (A), > 0 (C), none (B)",
+     "precedence": "E > D > F > A > C > B"
+    }
+   }
+  },
+  "yolo11s": {
+   "tracking": {
+    "iou_metrics": {
+     "available": true,
+     "idf1": 0.1647090214093886,
+     "mota": 0.38845555398387455,
+     "motp": 0.3261442853205082,
+     "num_switches": 706,
+     "num_false_positives": 17137,
+     "num_misses": 42684,
+     "num_fragmentations": 2763,
+     "mostly_tracked": 4,
+     "mostly_lost": 2,
+     "num_frames": 4500,
+     "num_objects": 98974,
+     "num_predictions": 73427,
+     "num_unique_objects": 22,
+     "motp_units": "mean IoU distance (1-IoU); lower is better"
+    },
+    "ground_truth_identities": 22,
+    "predicted_track_ids": 476,
+    "total_track_observations": 73427,
+    "track_duration_seconds": {
+     "mean": 10.669607843137255,
+     "median": 3.8000000000000007,
+     "p25": 0.9333333333333371,
+     "p75": 13.283333333333333,
+     "p90": 28.73333333333333,
+     "max": 143.46666666666667
+    },
+    "tracks_shorter_than_percent": {
+     "2s": 36.344537815126046,
+     "5s": 55.25210084033614,
+     "15s": 78.36134453781513
+    },
+    "identity_coverage": {
+     "identities": 22,
+     "best_track_share_percent": {
+      "count": 22,
+      "mean": 14.311032542682069,
+      "min": 3.9555555555555553,
+      "p25": 8.338888888888889,
+      "median": 10.588888888888889,
+      "p75": 18.85981473203199,
+      "p90": 26.39555555555556,
+      "max": 38.4
+     },
+     "any_track_share_percent": {
+      "count": 22,
+      "mean": 56.8847748833891,
+      "min": 10.577777777777778,
+      "p25": 45.199999999999996,
+      "median": 61.05555555555556,
+      "p75": 74.07777777777778,
+      "p90": 83.47555555555556,
+      "max": 84.95555555555555
+     },
+     "fragments_per_identity": {
+      "count": 22,
+      "mean": 29.227272727272727,
+      "min": 10.0,
+      "p25": 16.75,
+      "median": 31.0,
+      "p75": 38.5,
+      "p90": 43.60000000000001,
+      "max": 47.0
+     },
+     "total_fragments": 643
+    },
+    "detections_entering_tracks_percent": 94.94260726974584,
+    "association": "one-to-one IoU >= 0.5 between ground-truth and track boxes on every processed frame; several tracks may cover one player; no stitching"
+   },
+   "identity_breaks": {
+    "breaks": 828,
+    "per_player": {
+     "count": 22,
+     "mean": 37.63636363636363,
+     "min": 9.0,
+     "p25": 24.5,
+     "median": 40.0,
+     "p75": 50.0,
+     "p90": 56.60000000000001,
+     "max": 71.0
+    },
+    "categories": {
+     "A": {
+      "name": "detection absent beyond tracker memory",
+      "count": 131,
+      "percent": 15.821256038647343
+     },
+     "B": {
+      "name": "usable detection present but association failed (new track)",
+      "count": 42,
+      "percent": 5.072463768115942
+     },
+     "C": {
+      "name": "short detection gap within tracker memory (new track)",
+      "count": 196,
+      "percent": 23.67149758454106
+     },
+     "D": {
+      "name": "handover to another existing Track ID",
+      "count": 324,
+      "percent": 39.130434782608695
+     },
+     "E": {
+      "name": "identity swap with a nearby player",
+      "count": 134,
+      "percent": 16.183574879227052
+     },
+     "F": {
+      "name": "other (player not annotated during the gap)",
+      "count": 1,
+      "percent": 0.12077294685990338
+     }
+    },
+    "detections_present_throughout_percent": 33.45410628019324,
+    "by_category": {
+     "A": {
+      "detections_present_throughout": 0,
+      "new_track_origin": {
+       "never_matched": 112,
+       "opponent": 12,
+       "other_player": 7
+      },
+      "detections_present_by_origin": {},
+      "previous_track_continued": 86,
+      "timing": {
+       "beyond_track_buffer": 131
+      }
+     },
+     "B": {
+      "detections_present_throughout": 42,
+      "new_track_origin": {
+       "never_matched": 42
+      },
+      "detections_present_by_origin": {
+       "never_matched": 42
+      },
+      "previous_track_continued": 39,
+      "timing": {
+       "within_track_buffer": 26,
+       "next_processed_frame": 15,
+       "beyond_track_buffer": 1
+      }
+     },
+     "C": {
+      "detections_present_throughout": 0,
+      "new_track_origin": {
+       "never_matched": 190,
+       "opponent": 5,
+       "other_player": 1
+      },
+      "detections_present_by_origin": {},
+      "previous_track_continued": 143,
+      "timing": {
+       "within_track_buffer": 109,
+       "beyond_track_buffer": 87
+      }
+     },
+     "D": {
+      "detections_present_throughout": 172,
+      "new_track_origin": {
+       "same_player": 124,
+       "other_player": 46,
+       "opponent": 105,
+       "never_matched": 49
+      },
+      "detections_present_by_origin": {
+       "same_player": 96,
+       "never_matched": 29,
+       "opponent": 31,
+       "other_player": 16
+      },
+      "previous_track_continued": 251,
+      "timing": {
+       "next_processed_frame": 150,
+       "within_track_buffer": 128,
+       "beyond_track_buffer": 46
+      }
+     },
+     "E": {
+      "detections_present_throughout": 63,
+      "new_track_origin": {
+       "other_player": 8,
+       "opponent": 126
+      },
+      "detections_present_by_origin": {
+       "other_player": 4,
+       "opponent": 59
+      },
+      "previous_track_continued": 102,
+      "timing": {
+       "next_processed_frame": 51,
+       "beyond_track_buffer": 22,
+       "within_track_buffer": 61
+      }
+     },
+     "F": {
+      "detections_present_throughout": 0,
+      "new_track_origin": {
+       "never_matched": 1
+      },
+      "detections_present_by_origin": {},
+      "previous_track_continued": 0,
+      "timing": {
+       "beyond_track_buffer": 1
+      }
+     }
+    },
+    "by_region": {
+     "near": {
+      "D": 109,
+      "E": 62,
+      "A": 6,
+      "C": 31,
+      "B": 13,
+      "F": 1
+     },
+     "middle": {
+      "B": 29,
+      "C": 129,
+      "E": 68,
+      "A": 61,
+      "D": 194
+     },
+     "far": {
+      "A": 64,
+      "D": 21,
+      "C": 36,
+      "E": 4
+     }
+    },
+    "sensitivity_usable_detection_iou_0_3": {
+     "detections_present_throughout": 380,
+     "categories": {
+      "B": 84,
+      "C": 208,
+      "E": 134,
+      "D": 324,
+      "A": 77,
+      "F": 1
+     }
+    },
+    "transition_summary": {
+     "transitions": 828,
+     "per_reference_identity": {
+      "count": 22,
+      "mean": 37.63636363636363,
+      "min": 9.0,
+      "p25": 24.5,
+      "median": 40.0,
+      "p75": 50.0,
+      "p90": 56.60000000000001,
+      "max": 71.0
+     },
+     "timing_percent": {
+      "next_processed_frame": 26.08695652173913,
+      "within_track_buffer": 39.130434782608695,
+      "beyond_track_buffer": 34.78260869565217
+     },
+     "to_new_track_percent": 46.13526570048309,
+     "to_existing_track_percent": 53.86473429951691,
+     "previous_track_continued_percent": 75.0,
+     "gap_seconds": {
+      "count": 828,
+      "mean": 2.306682769726248,
+      "min": 0.06666666666666667,
+      "p25": 0.06666666666666667,
+      "median": 0.4666666666666667,
+      "p75": 1.6,
+      "p90": 5.2,
+      "max": 73.0
+     }
+    },
+    "rules": {
+     "usable_detection": "stored detection >= TRACK_LOW_THRESH (0.1) with IoU >= 0.5 to the player's box",
+     "tracker_memory": "15 updates (1 s)",
+     "E": "the new track's last match within the tracker memory was another player within 3 m",
+     "D": "the new track existed before the previous matched frame",
+     "A_C_B": "new track: longest run of processed frames without a usable detection > memory (A), > 0 (C), none (B)",
+     "precedence": "E > D > F > A > C > B"
+    }
+   }
+  }
+ },
+ "comparison": [
+  {
+   "metric": "IDF1",
+   "yolo11n": 0.12463999895981641,
+   "yolo11s": 0.1647090214093886,
+   "absolute_change": 0.04006902244957218,
+   "relative_change": 0.3214780390241364
+  },
+  {
+   "metric": "MOTA",
+   "yolo11n": 0.22207852567340913,
+   "yolo11s": 0.38845555398387455,
+   "absolute_change": 0.1663770283104654,
+   "relative_change": 0.7491810737033671
+  },
+  {
+   "metric": "ID switches",
+   "yolo11n": 581,
+   "yolo11s": 706,
+   "absolute_change": 125,
+   "relative_change": 0.21514629948364888
+  },
+  {
+   "metric": "Mostly tracked players",
+   "yolo11n": 0,
+   "yolo11s": 4,
+   "absolute_change": 4,
+   "relative_change": null
+  },
+  {
+   "metric": "Mostly lost players",
+   "yolo11n": 7,
+   "yolo11s": 2,
+   "absolute_change": -5,
+   "relative_change": -0.7142857142857143
+  },
+  {
+   "metric": "Predicted Track IDs",
+   "yolo11n": 470,
+   "yolo11s": 476,
+   "absolute_change": 6,
+   "relative_change": 0.01276595744680851
+  },
+  {
+   "metric": "Track observations",
+   "yolo11n": 54845,
+   "yolo11s": 73427,
+   "absolute_change": 18582,
+   "relative_change": 0.3388093718661683
+  },
+  {
+   "metric": "Median track duration s",
+   "yolo11n": 2.900000000000004,
+   "yolo11s": 3.8000000000000007,
+   "absolute_change": 0.8999999999999968,
+   "relative_change": 0.31034482758620535
+  },
+  {
+   "metric": "p90 track duration s",
+   "yolo11n": 22.739999999999963,
+   "yolo11s": 28.73333333333333,
+   "absolute_change": 5.993333333333368,
+   "relative_change": 0.26355907358546077
+  },
+  {
+   "metric": "Max track duration s",
+   "yolo11n": 83.6,
+   "yolo11s": 143.46666666666667,
+   "absolute_change": 59.866666666666674,
+   "relative_change": 0.7161084529505584
+  },
+  {
+   "metric": "Tracks < 2 s %",
+   "yolo11n": 41.91489361702128,
+   "yolo11s": 36.344537815126046,
+   "absolute_change": -5.570355801895232,
+   "relative_change": -0.13289681354775426
+  },
+  {
+   "metric": "Tracks < 5 s %",
+   "yolo11n": 60.851063829787236,
+   "yolo11s": 55.25210084033614,
+   "absolute_change": -5.5989629894510955,
+   "relative_change": -0.0920109302462243
+  },
+  {
+   "metric": "Tracks < 15 s %",
+   "yolo11n": 84.04255319148936,
+   "yolo11s": 78.36134453781513,
+   "absolute_change": -5.681208653674233,
+   "relative_change": -0.06759919157536429
+  },
+  {
+   "metric": "Fragments per player (median)",
+   "yolo11n": 23.0,
+   "yolo11s": 31.0,
+   "absolute_change": 8.0,
+   "relative_change": 0.34782608695652173
+  },
+  {
+   "metric": "Best-track coverage % (median player)",
+   "yolo11n": 7.177777777777777,
+   "yolo11s": 10.588888888888889,
+   "absolute_change": 3.4111111111111114,
+   "relative_change": 0.47523219814241496
+  },
+  {
+   "metric": "All-track coverage % (median player)",
+   "yolo11n": 37.77777777777778,
+   "yolo11s": 61.05555555555556,
+   "absolute_change": 23.27777777777778,
+   "relative_change": 0.6161764705882353
+  },
+  {
+   "metric": "Detections entering tracks %",
+   "yolo11n": 89.80472876971838,
+   "yolo11s": 94.94260726974584,
+   "absolute_change": 5.137878500027455,
+   "relative_change": 0.05721166992444519
+  },
+  {
+   "metric": "Identity breaks",
+   "yolo11n": 707,
+   "yolo11s": 828,
+   "absolute_change": 121,
+   "relative_change": 0.17114568599717114
+  },
+  {
+   "metric": "Matched player-time s",
+   "yolo11n": 2581.0,
+   "yolo11s": 3753.0666666666666,
+   "absolute_change": 1172.0666666666666,
+   "relative_change": 0.4541133927418313
+  },
+  {
+   "metric": "Breaks per matched player-minute",
+   "yolo11n": 16.435490120108486,
+   "yolo11s": 13.237174932499645,
+   "absolute_change": -3.1983151876088414,
+   "relative_change": -0.19459810229180619
+  },
+  {
+   "metric": "A + C per matched player-minute",
+   "yolo11n": 7.043781480046494,
+   "yolo11s": 5.227724882762541,
+   "absolute_change": -1.8160565972839535,
+   "relative_change": -0.2578240966771113
+  },
+  {
+   "metric": "B + D + E per matched player-minute",
+   "yolo11n": 9.368461836497481,
+   "yolo11s": 7.993463123490123,
+   "absolute_change": -1.3749987130073578,
+   "relative_change": -0.14676888661174486
+  },
+  {
+   "metric": "Breaks with usable detections throughout %",
+   "yolo11n": 33.23903818953324,
+   "yolo11s": 33.45410628019324,
+   "absolute_change": 0.21506809065999732,
+   "relative_change": 0.006470346387090132
+  },
+  {
+   "metric": "Player-to-player transfers from an opponent %",
+   "yolo11n": 80.28169014084507,
+   "yolo11s": 80.0,
+   "absolute_change": -0.2816901408450718,
+   "relative_change": -0.003508771929824579
+  },
+  {
+   "metric": "Far-third breaks",
+   "yolo11n": 24,
+   "yolo11s": 125,
+   "absolute_change": 101,
+   "relative_change": 4.208333333333333
+  },
+  {
+   "metric": "Far-third breaks from A + C %",
+   "yolo11n": 70.83333333333333,
+   "yolo11s": 80.0,
+   "absolute_change": 9.166666666666671,
+   "relative_change": 0.12941176470588242
+  },
+  {
+   "metric": "Near-third breaks from B + D + E %",
+   "yolo11n": 77.37704918032787,
+   "yolo11s": 82.88288288288288,
+   "absolute_change": 5.505833702555009,
+   "relative_change": 0.07115590166437617
+  }
+ ],
+ "identity_breaks": [
+  {
+   "category": "A",
+   "name": "detection absent beyond tracker memory",
+   "yolo11n_count": 115,
+   "yolo11n_percent": 16.265912305516267,
+   "yolo11s_count": 131,
+   "yolo11s_percent": 15.821256038647343
+  },
+  {
+   "category": "B",
+   "name": "usable detection present but association failed (new track)",
+   "yolo11n_count": 34,
+   "yolo11n_percent": 4.809052333804809,
+   "yolo11s_count": 42,
+   "yolo11s_percent": 5.072463768115942
+  },
+  {
+   "category": "C",
+   "name": "short detection gap within tracker memory (new track)",
+   "yolo11n_count": 188,
+   "yolo11n_percent": 26.59123055162659,
+   "yolo11s_count": 196,
+   "yolo11s_percent": 23.67149758454106
+  },
+  {
+   "category": "D",
+   "name": "handover to another existing Track ID",
+   "yolo11n_count": 272,
+   "yolo11n_percent": 38.47241867043847,
+   "yolo11s_count": 324,
+   "yolo11s_percent": 39.130434782608695
+  },
+  {
+   "category": "E",
+   "name": "identity swap with a nearby player",
+   "yolo11n_count": 97,
+   "yolo11n_percent": 13.71994342291372,
+   "yolo11s_count": 134,
+   "yolo11s_percent": 16.183574879227052
+  },
+  {
+   "category": "F",
+   "name": "other (player not annotated during the gap)",
+   "yolo11n_count": 1,
+   "yolo11n_percent": 0.14144271570014144,
+   "yolo11s_count": 1,
+   "yolo11s_percent": 0.12077294685990338
+  },
+  {
+   "category": "AC",
+   "name": "A + C (detector gaps)",
+   "yolo11n_count": 303,
+   "yolo11n_percent": 42.857142857142854,
+   "yolo11s_count": 327,
+   "yolo11s_percent": 39.492753623188406
+  },
+  {
+   "category": "BDE",
+   "name": "B + D + E (association)",
+   "yolo11n_count": 403,
+   "yolo11n_percent": 57.001414427157,
+   "yolo11s_count": 500,
+   "yolo11s_percent": 60.38647342995169
+  }
+ ],
+ "evaluation_runtime": {
+  "seconds": 8.417237585003022,
+  "cpu_seconds": 7.665277,
+  "started_utc": "2026-10-14T06:43:07.052009+00:00",
+  "ended_utc": "2026-10-14T06:43:15.469250+00:00"
+ }
+}

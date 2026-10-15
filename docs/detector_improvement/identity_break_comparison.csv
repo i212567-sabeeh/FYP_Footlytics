@@ -1,0 +1,9 @@
+category,name,yolo11n_count,yolo11n_percent,yolo11s_count,yolo11s_percent
+A,detection absent beyond tracker memory,115,16.2659,131,15.8213
+B,usable detection present but association failed (new track),34,4.8091,42,5.0725
+C,short detection gap within tracker memory (new track),188,26.5912,196,23.6715
+D,handover to another existing Track ID,272,38.4724,324,39.1304
+E,identity swap with a nearby player,97,13.7199,134,16.1836
+F,other (player not annotated during the gap),1,0.1414,1,0.1208
+AC,A + C (detector gaps),303,42.8571,327,39.4928
+BDE,B + D + E (association),403,57.0014,500,60.3865

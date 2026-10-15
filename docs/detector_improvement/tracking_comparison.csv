@@ -1,0 +1,28 @@
+metric,yolo11n,yolo11s,absolute_change,relative_change
+IDF1,0.1246,0.1647,0.0401,0.3215
+MOTA,0.2221,0.3885,0.1664,0.7492
+ID switches,581,706,125,0.2151
+Mostly tracked players,0,4,4,
+Mostly lost players,7,2,-5,-0.7143
+Predicted Track IDs,470,476,6,0.0128
+Track observations,54845,73427,18582,0.3388
+Median track duration s,2.9,3.8,0.9,0.3103
+p90 track duration s,22.74,28.7333,5.9933,0.2636
+Max track duration s,83.6,143.4667,59.8667,0.7161
+Tracks < 2 s %,41.9149,36.3445,-5.5704,-0.1329
+Tracks < 5 s %,60.8511,55.2521,-5.599,-0.092
+Tracks < 15 s %,84.0426,78.3613,-5.6812,-0.0676
+Fragments per player (median),23.0,31.0,8.0,0.3478
+Best-track coverage % (median player),7.1778,10.5889,3.4111,0.4752
+All-track coverage % (median player),37.7778,61.0556,23.2778,0.6162
+Detections entering tracks %,89.8047,94.9426,5.1379,0.0572
+Identity breaks,707,828,121,0.1711
+Matched player-time s,2581.0,3753.0667,1172.0667,0.4541
+Breaks per matched player-minute,16.4355,13.2372,-3.1983,-0.1946
+A + C per matched player-minute,7.0438,5.2277,-1.8161,-0.2578
+B + D + E per matched player-minute,9.3685,7.9935,-1.375,-0.1468
+Breaks with usable detections throughout %,33.239,33.4541,0.2151,0.0065
+Player-to-player transfers from an opponent %,80.2817,80.0,-0.2817,-0.0035
+Far-third breaks,24,125,101,4.2083
+Far-third breaks from A + C %,70.8333,80.0,9.1667,0.1294
+Near-third breaks from B + D + E %,77.377,82.8829,5.5058,0.0712

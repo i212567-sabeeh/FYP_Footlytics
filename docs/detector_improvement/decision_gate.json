@@ -1,0 +1,19 @@
+{
+ "written_at": "2026-10-13T18:28:53.074663+00:00",
+ "written_before": "any YOLO11s detection, benchmark or evaluation",
+ "baseline_yolo11n": {
+  "precision": 0.6900615687274582,
+  "recall": 0.38275708772000727,
+  "small_recall": 0.03195916091115782,
+  "far_recall": 0.014205241244183198
+ },
+ "criteria": {
+  "precision_floor": 0.6,
+  "max_precision_drop": 0.1,
+  "overall_recall_gain": 0.05,
+  "small_recall_target": 0.1,
+  "far_recall_target": 0.1
+ },
+ "rule": "YOLO11s passes only if precision >= max(precision_floor, baseline precision - max_precision_drop) AND at least one of: recall >= baseline recall + overall_recall_gain; small recall >= small_recall_target; far recall >= far_recall_target. Otherwise stop: no tracking run, model size alone is not the solution.",
+ "strata": "unchanged from the validation: box height small < 12, medium 12-24, large >= 24 px (processing video); thirds of the pitch width from the camera-side touchline"
+}

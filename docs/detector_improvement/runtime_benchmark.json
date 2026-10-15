@@ -1,0 +1,132 @@
+{
+ "generated_at": "2026-10-14T06:07:29.211832+00:00",
+ "video": "storage/evaluation/soccertrack-2022/F_20200220_1_capture_300-600s_2560.mp4",
+ "sample": "every 150th frame (60 frames on the stride-2 grid), held in memory (same frames, same held memory for both models); 120 s of continuous inference before one timed back-to-back pass (sustained clocks); 3 rounds, one fresh process per model and round, rotating order",
+ "rounds": [
+  {
+   "round": 0,
+   "model": "yolo11n",
+   "frames": 60,
+   "seconds_per_frame": 0.15363760943776772,
+   "median_seconds_per_frame": 0.15505744601250626,
+   "cpu_seconds_per_frame": 1.2292732166666704,
+   "warm_up_inferences": 730,
+   "decoded_frames": 9000,
+   "decode_seconds_per_frame": 0.0008436841293199298,
+   "held_frames_mb": 173.14453125,
+   "peak_rss_mb": 906.9609375,
+   "torch_threads": 8
+  },
+  {
+   "round": 0,
+   "model": "yolo11s",
+   "frames": 60,
+   "seconds_per_frame": 0.3341396224714117,
+   "median_seconds_per_frame": 0.3304581069969572,
+   "cpu_seconds_per_frame": 2.6727254166666587,
+   "warm_up_inferences": 352,
+   "decoded_frames": 9000,
+   "decode_seconds_per_frame": 0.0012628234388345541,
+   "held_frames_mb": 173.14453125,
+   "peak_rss_mb": 1036.99609375,
+   "torch_threads": 8
+  },
+  {
+   "round": 1,
+   "model": "yolo11s",
+   "frames": 60,
+   "seconds_per_frame": 0.38007904185117997,
+   "median_seconds_per_frame": 0.39376818502205424,
+   "cpu_seconds_per_frame": 3.0398249833333164,
+   "warm_up_inferences": 301,
+   "decoded_frames": 9000,
+   "decode_seconds_per_frame": 0.0009803528625699175,
+   "held_frames_mb": 173.14453125,
+   "peak_rss_mb": 1014.35546875,
+   "torch_threads": 8
+  },
+  {
+   "round": 1,
+   "model": "yolo11n",
+   "frames": 60,
+   "seconds_per_frame": 0.1366816497281737,
+   "median_seconds_per_frame": 0.1358673499780707,
+   "cpu_seconds_per_frame": 1.0935317499999826,
+   "warm_up_inferences": 841,
+   "decoded_frames": 9000,
+   "decode_seconds_per_frame": 0.000888012408835089,
+   "held_frames_mb": 173.14453125,
+   "peak_rss_mb": 902.45703125,
+   "torch_threads": 8
+  },
+  {
+   "round": 2,
+   "model": "yolo11n",
+   "frames": 60,
+   "seconds_per_frame": 0.20048951108571297,
+   "median_seconds_per_frame": 0.20213319952017628,
+   "cpu_seconds_per_frame": 1.6032103500000006,
+   "warm_up_inferences": 820,
+   "decoded_frames": 9000,
+   "decode_seconds_per_frame": 0.0009032280852617179,
+   "held_frames_mb": 173.14453125,
+   "peak_rss_mb": 911.55078125,
+   "torch_threads": 8
+  },
+  {
+   "round": 2,
+   "model": "yolo11s",
+   "frames": 60,
+   "seconds_per_frame": 0.3471942108211806,
+   "median_seconds_per_frame": 0.334770348505117,
+   "cpu_seconds_per_frame": 2.7770819499999693,
+   "warm_up_inferences": 327,
+   "decoded_frames": 9000,
+   "decode_seconds_per_frame": 0.0009688613309279188,
+   "held_frames_mb": 173.14453125,
+   "peak_rss_mb": 1041.71484375,
+   "torch_threads": 8
+  }
+ ],
+ "summary": {
+  "yolo11n": {
+   "seconds_per_frame": 0.15363760943776772,
+   "seconds_per_frame_rounds": [
+    0.15363760943776772,
+    0.1366816497281737,
+    0.20048951108571297
+   ],
+   "cpu_seconds_per_frame": 1.2292732166666704,
+   "decode_seconds_per_frame": 0.000888012408835089,
+   "peak_rss_mb": 911.55078125,
+   "predicted_detection_seconds_5_min": 699.3613541494706,
+   "predicted_detection_hours_90_min": 3.496806770747353
+  },
+  "yolo11s": {
+   "seconds_per_frame": 0.3471942108211806,
+   "seconds_per_frame_rounds": [
+    0.3341396224714117,
+    0.38007904185117997,
+    0.3471942108211806
+   ],
+   "cpu_seconds_per_frame": 2.7770819499999693,
+   "decode_seconds_per_frame": 0.0009803528625699175,
+   "peak_rss_mb": 1041.71484375,
+   "predicted_detection_seconds_5_min": 1571.197124458442,
+   "predicted_detection_hours_90_min": 7.85598562229221
+  },
+  "relative_slowdown": 2.259825651360546
+ },
+ "yolo11n_measured_detection_seconds_5_min": 883.0380353920045,
+ "estimate": "detection seconds = decoded frames x decode cost + inferred frames x inference cost (9000 decoded, 4500 inferred per five minutes); 90 minutes = 18 five-minute windows. Tracking, mapping, cleaning and analytics add about 16 s per five minutes (YOLO11n run).",
+ "software": {
+  "ultralytics": "8.4.170",
+  "torch": "2.14.1+cpu",
+  "cv2": "4.14.0",
+  "numpy": "2.5.2",
+  "python": "3.14.4",
+  "torch_threads": 8,
+  "logical_cpus": 16,
+  "processor": "x86_64"
+ }
+}
