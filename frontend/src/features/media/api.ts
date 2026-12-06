@@ -1,11 +1,26 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiRequest } from '../../api/client'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError, apiRequest } from '../../api/client'
 import { listRecords } from '../football/api'
 import { isActiveJob, type MatchVideo, type ProcessingJob, type SystemStatus } from './types'
 
 export const mediaKey = (matchId: number) => ['football', 'media', matchId] as const
 export const videoKey = (matchId: number) => [...mediaKey(matchId), 'video'] as const
 export const jobsKey = (matchId: number) => [...mediaKey(matchId), 'jobs'] as const
+export const uploadKey = (matchId: number) => [...mediaKey(matchId), 'upload'] as const
+export const UPLOAD_PENDING = 'Wait for the video upload to finish.'
+
+/** True while a video upload or replacement for this match is in flight, on any
+ * page: the request continues after its form unmounts, and a job started
+ * meanwhile would run on the video being replaced. */
+export function useVideoUploading(matchId: number) {
+  return useIsMutating({ mutationKey: uploadKey(matchId) }) > 0
+}
+
+/** Network and server failures can be brief, so an active job keeps polling
+ * through them; a rejected request (4xx) needs user attention instead. */
+function canKeepPolling(error: Error | null) {
+  return !(error instanceof ApiError && error.status >= 400 && error.status < 500)
+}
 
 export function useMatchVideo(matchId: number) {
   return useQuery({
@@ -19,8 +34,8 @@ export function useMatchJobs(matchId: number, offset: number, enabled: boolean) 
     queryKey: [...jobsKey(matchId), offset],
     enabled,
     queryFn: ({ signal }) => listRecords<ProcessingJob>(`matches/${matchId}/jobs`, { offset, limit: 25 }, signal),
-    // A failed refresh needs user attention. Terminal pages need no timer.
-    refetchInterval: (query) => !query.state.error && query.state.data?.items.some(isActiveJob) ? 2000 : false,
+    // Terminal pages need no timer.
+    refetchInterval: (query) => canKeepPolling(query.state.error) && query.state.data?.items.some(isActiveJob) ? 2000 : false,
   })
 }
 
@@ -29,7 +44,7 @@ export function usePreparation(matchId: number, videoId: number | undefined, ena
     queryKey: [...jobsKey(matchId), 'preparation', videoId],
     enabled,
     queryFn: ({ signal }) => apiRequest<ProcessingJob | null>(`matches/${matchId}/jobs/video-preparation`, { signal }),
-    refetchInterval: (query) => !query.state.error && query.state.data && isActiveJob(query.state.data) ? 2000 : false,
+    refetchInterval: (query) => canKeepPolling(query.state.error) && query.state.data && isActiveJob(query.state.data) ? 2000 : false,
   })
 }
 

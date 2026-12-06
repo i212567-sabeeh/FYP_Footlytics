@@ -230,9 +230,12 @@ and shared settings. Add `--burst` to exit after queued jobs finish. The worker
 keeps running through Redis outages: it logs "Redis temporarily unavailable",
 "Reconnecting to Redis in N s" with capped backoff and "Worker recovered", and
 exits only on Ctrl+C/SIGTERM ("Worker exiting permanently: stop requested"), after
-`--burst`, or after five consecutive loop failures while Redis is reachable. Workers
-receive job IDs and attempt numbers, create their own sessions, and persist safe
-failures. An unavailable Redis service returns an error and never starts CV in
+`--burst`, or after five consecutive loop failures while Redis is reachable. If
+Redis drops while a job runs, that job keeps running and records its own result;
+the worker logs "waiting for it to finish before restarting" and starts no other
+job until it ends. A single Ctrl+C then exits after that job; a second Ctrl+C
+stops it at once. Workers receive job IDs and attempt numbers, create their own
+sessions, and persist safe failures. An unavailable Redis service returns an error and never starts CV in
 an HTTP request. Native Windows workers are deliberately rejected.
 
 ### Start the frontend (Windows PowerShell)
@@ -275,19 +278,25 @@ currently available" from it. Vite proxies `/api` to
 root `.env`; actual environment variables take precedence. Relative storage and
 SQLite file paths are resolved against the repository root, independent of the
 working directory. Settings loading creates no directories, tables or connections.
-Authentication, upload, queue and YOLO/device settings are active. Processing
-profiles remain reserved for later work.
+Authentication, upload, queue and YOLO/device settings are active.
+`DEFAULT_PROCESSING_PROFILE` is reserved: no processing profile is applied yet, so
+it currently has no effect and the individual settings below decide processing.
 
 | Setting | Default / meaning |
 | --- | --- |
 | `STORAGE_DIR` | `./storage`; application-owned media root |
 | `MAX_UPLOAD_SIZE` | `2147483648` bytes (2 GiB); exact file limit, including chunked requests |
+| `MAX_REQUEST_BODY_BYTES` | `1048576` bytes (1 MiB); any other request body above this gets 413 before the route reads it, whether its length is declared or chunked |
+| `LOGIN_FAILURE_LIMIT` | `10` failed sign-ins per client address and email within the window; further attempts get 429 with `Retry-After` |
+| `LOGIN_FAILURE_WINDOW_SECONDS` | `300`; sliding window for failed sign-ins |
+| `SIGNUP_RATE_LIMIT` | `10` sign-up requests per client address within the window, then 429 with `Retry-After` |
+| `SIGNUP_RATE_WINDOW_SECONDS` | `3600`; sliding window for sign-up requests |
 | `FFPROBE_PATH` | `ffprobe`; executable name or administrator-configured path |
 | `VIDEO_INSPECTION_TIMEOUT_SECONDS` | `30` per metadata/decode subprocess |
 | `REDIS_URL` | `redis://localhost:6379/0` |
 | `RQ_QUEUE_NAME` | `video-processing` |
 | `REDIS_CONNECT_TIMEOUT_SECONDS` | `2` for connection and socket operations |
-| `RQ_JOB_TIMEOUT_SECONDS` | `120` for a preparation attempt |
+| `RQ_JOB_TIMEOUT_SECONDS` | `120` for a preparation or report attempt; must exceed twice `VIDEO_INSPECTION_TIMEOUT_SECONDS`, because preparation may run ffprobe and then the OpenCV fallback |
 | `RQ_RESULT_TTL_SECONDS` | `86400` for RQ success/failure records; SQL job history remains |
 | `YOLO_MODEL` | `yolo11n.pt`; pretrained detection weights or a local `.pt` path |
 | `YOLO_CONFIDENCE` | `0.25`; reported detections (counts, overlays) are at or above this threshold; boxes down to `TRACK_LOW_THRESH` are also stored for tracking only |
@@ -295,7 +304,25 @@ profiles remain reserved for later work.
 | `DEVICE` | `auto`; also accepts `cpu`, `cuda` or `cuda:N` |
 | `DETECTION_FRAME_STRIDE` | `1`; infer every Nth decoded frame |
 | `DETECTION_ROI_ENABLED` | `true`; filter only when all four pitch corners are supplied |
-| `DETECTION_JOB_TIMEOUT_SECONDS` | `21600`; six hours per detection attempt |
+| `DETECTION_JOB_TIMEOUT_SECONDS` | `21600`; the minimum time limit, in seconds, for each CV attempt (detection, tracking, teams, coordinates, trajectories, analytics) |
+| `DETECTION_LOW_COUNT_WARNING` | `3`; detection completes with a warning, naming `YOLO_IMAGE_SIZE`, when fewer confident players than this are found per sampled frame on average (`0` disables) |
+| `CV_JOB_TIMEOUT_PER_VIDEO_SECOND` | `20`; a longer video raises that limit to this many seconds per second of video (a 90-minute match gets 30 hours). An attempt stopped at its limit fails with an explicit time-limit message |
+
+**Processing configurations.** The defaults above are the broadcast
+configuration, the one scored on the SoccerNet-GSR broadcast clips (`yolo11n.pt`,
+640 px, every decoded frame, `TRACK_MATCH_THRESH=0.8`). For a wide fixed camera
+that shows the whole pitch, use the validated panorama configuration:
+`YOLO_IMAGE_SIZE=2560`, `DETECTION_FRAME_STRIDE=2` and `TRACK_MATCH_THRESH=0.9`.
+`YOLO_MODEL=yolo11s.pt` is the best detector tested there (detection recall 0.560
+against 0.383 for `yolo11n.pt` on SoccerTrack 2022, at about 2.3× the CPU time),
+but it is not yet confirmed on held-out footage; see the
+[detector experiment](docs/DETECTOR_IMPROVEMENT_EXPERIMENT.md). At the default
+640 px, `yolo11n.pt` found 1 of 33,000 player instances in five minutes of a
+4096 × 734 panorama ([production KPI validation](docs/PRODUCTION_KPI_VALIDATION.md#production-configuration)).
+Set these in the root `.env` and restart the API and worker. When detection finds
+fewer than `DETECTION_LOW_COUNT_WARNING` (default 3) confident players per sampled
+frame on average, it completes with a warning that names `YOLO_IMAGE_SIZE` and
+suggests a larger inference size for wide footage.
 
 Install an FFmpeg distribution that includes `ffprobe`, place it on the process
 PATH or set `FFPROBE_PATH`, then check `ffprobe -version`. With ffprobe absent,
@@ -351,6 +378,11 @@ SQLAlchemy sessions are request-scoped and closed after each request. SQLite
 enforces foreign keys and uses Python 3.12's explicit transaction handling with
 `check_same_thread=False`. Schema types avoid SQLite-specific enums. PostgreSQL
 will need its driver and a tested connection URL; it has not been exercised yet.
+The API and worker share one SQLite file, so each connection waits up to 30
+seconds for a competing lock. A request that still finds the database locked
+gets 503 with `Retry-After: 1` ("The database is busy. Try again in a moment.")
+instead of 500 and is safe to repeat; other database errors remain a logged,
+generic 500.
 Timestamps are UTC: SQLite stores UTC values and the ORM restores their timezone;
 API timestamps include `Z`. Account edits, including role changes, update
 `updated_at` through the service layer.
@@ -436,8 +468,12 @@ In user-seeded mode (`seeded_separable_votes_v2`), a sampled crop votes for a ki
 only when it is at most half as far from that kit's colour as from the other,
 within 25 Lab units, and at least half its torso pixels share the dominant colour;
 a track needs three votes and none for the other team. On SoccerNet-GSR this
-classified 28 of 49 labelled identities (27 correct) instead of 3; automatic mode
-is unchanged ([KPI quality report](docs/KPI_QUALITY_REPORT.md#5-team-classification-gt-qualitative)).
+classified 21 of the 41 labelled identities that were not seed players (20
+correct; 28 of 49 with 27 correct when the 8 seed players, which match their own
+prototypes, are counted) instead of 3 of 49; automatic mode is unchanged ([KPI quality report](docs/KPI_QUALITY_REPORT.md#5-team-classification-gt-qualitative)).
+Selected crops are measured on the API's JPEG frame (quality 90), while the
+worker reads raw frames. On the 60-second clip this moved the seed prototypes by
+under 2 Lab units (the two kits are 62 apart) and changed 1 of 787 assignments.
 
 Player details and heatmaps now show observed/video duration, coverage, and short
 fragment/low-coverage warnings. These describe visible usable intervals, not full
@@ -475,6 +511,20 @@ Passwords/hashes are absent from user responses; validation errors omit submitte
 input values. Failed logins use a uniform 401 response, and unknown accounts still
 perform password-hash verification. Successful API responses are marked no-store.
 
+Public authentication endpoints are rate-limited. After `LOGIN_FAILURE_LIMIT`
+(default 10) failed sign-ins for one email from one client address within
+`LOGIN_FAILURE_WINDOW_SECONDS` (default 300), further attempts, even with the
+correct password, get 429 with `Retry-After` until the window allows another; a
+successful sign-in clears the count. Sign-up accepts `SIGNUP_RATE_LIMIT` (default
+10) requests per client address per `SIGNUP_RATE_WINDOW_SECONDS` (default 3600),
+then 429. Every sign-up receipt takes at least 0.5 seconds and new and duplicate
+emails get the same receipt, so the response does not reveal whether an email is
+already known. Counts live in the API process memory, keyed on the direct client
+address and never on forwarding headers: a restart clears them, several API
+processes would count separately, and behind the Vite development proxy every
+browser shares one address. Request bodies other than video uploads are limited
+to `MAX_REQUEST_BODY_BYTES` (default 1 MiB) and get 413 above it.
+
 | Internal role | Current permissions |
 | --- | --- |
 | `admin` | All users and all clubs, assignments, rosters and matches; no club assignment required |
@@ -509,18 +559,24 @@ missing users, 409 for duplicate email/self-lockout, and 422 for invalid input.
 
 ## Frontend sessions
 
-The auth provider verifies `/auth/me` before rendering protected pages. The shared
-API client attaches bearer tokens, clears the session on authenticated 401s, and
-keeps it for 403 or temporary server/network failures. A stale 401 from a previous
-session cannot clear a newer token. Logout clears the token and query cache.
+The auth provider verifies `/auth/me` before rendering protected pages and
+re-checks it in the background, for example when the tab regains focus after 30
+seconds. If only a later re-check fails, `ProtectedRoute` keeps the page (and any
+unsaved input) mounted with an inline warning and **Try again**; a failed first
+check blocks the page. Signing in after a redirect returns to the requested path
+and query string (such as `?club_id=`). The shared API client attaches bearer
+tokens, clears the session on authenticated 401s, and keeps it for 403 or
+temporary server/network failures. A stale 401 from a previous session cannot
+clear a newer token. Logout clears the token and query cache.
 
 Tokens are held in memory and centralized **sessionStorage**: a page reload can
 restore the session, and storage is scoped to the browser tab/session. If browser
 storage is blocked, the app falls back to memory and reports that in the console.
 JavaScript can access this storage, so XSS can expose a token; do not insert
 untrusted HTML. Use HTTPS outside local development. There are no refresh tokens,
-MFA, password-reset/change flow, login throttling or server-side token blacklist.
-These are deployment limitations, not implemented protections.
+MFA, password-reset/change flow or server-side token blacklist, and sign-in
+throttling is per API process only (see Authentication above). These are
+deployment limitations, not implemented protections.
 
 Logout is browser-side only. An issued JWT can still be used until expiry unless
 the user is deactivated or the signing secret is rotated. There is deliberately
@@ -543,7 +599,7 @@ The top bar shows breadcrumbs that name the open match from data already loaded.
 | --- | --- |
 | Home | Record totals, latest matches with their genuine latest job state and role-aware quick actions. |
 | Matches / Match details | Filtered match rows; a match header (teams, format, date, pitch size, video status) and the **processing pipeline**, derived only from the current video's jobs and current-result checks: Not started, Queued, Running, Completed, Completed with warnings, Failed, Cancelled or Needs regeneration, with the next safe step and the existing Run/Retry actions. |
-| Pitch calibration | A step guide; frame and pitch panels with numbered matching landmarks (frame circles, pitch squares) and X/Y orientation; the saved reprojection error, pair count and homography matrix from the backend. |
+| Pitch calibration | A step guide; frame and pitch panels with numbered matching landmarks (frame circles, pitch squares) and X/Y orientation; pitch clicks snap to nearby standard landmarks, and image/pitch points can also be typed; the saved reprojection error, pair count and homography matrix from the backend. |
 | Detection & tracking review | YOLO and ByteTrack saved-frame viewers with processed-frame navigation (buttons, scrubber, typed frame, ←/→, PgUp/PgDn, Home/End), full-resolution inspection, job status and retry. |
 | Match analytics | Overview (KPIs, result availability, at a glance), Tracks (per CV Track ID: coverage banner, metrics table and track details), Team Tactics (data basis, team comparison, metric lists, time series and team centroid paths), Heatmap, Team Assignments, analytics processing and Reports/Exports. |
 | Access and squad data | Sign-in/sign-up, access requests, users, clubs, teams, players and squads. |
@@ -552,7 +608,14 @@ Opening a page never starts processing. Missing, stale or replaced results are
 shown as such, never as zero. Saved-frame previews are fetched with the session
 token, validated (video, job, timestamp, frame, JPEG and dimensions), and their
 object URLs released when replaced. The Analytics route is loaded on demand and
-framework code is a separately cached chunk.
+framework code is a separately cached chunk. If a page fails to render, an error
+boundary inside the app shell shows **Something went wrong** with **Try again**
+and **Reload page** instead of a blank screen. For an on-demand page whose code
+cannot be downloaded it offers only **Reload page**, because a failed page import
+is kept until the document reloads. Navigation stays usable and opening another
+page resets it. A 503 that carries `Retry-After` (a busy database or frame
+extraction) is shown with its own reason; only a 503 without it is reported as an
+unavailable processing queue.
 
 ## Football domain and access
 
@@ -671,7 +734,9 @@ Admin can manage videos/jobs globally; Coach and Analyst can manage them for
 accessible matches in active clubs. Club Management is read-only. Player video
 reads follow existing match access; job endpoints return 403 and the job UI is
 hidden. Archived matches keep readable history but reject uploads and job changes.
-Every metadata/file/job route reuses backend match and club authorization.
+Every metadata/file/job route reuses backend match and club authorization; a job
+in another club's match returns the same 404 ("Processing job not found") as a
+missing job.
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -722,7 +787,11 @@ is a sequence of completed preparation milestones, not a percentage of analyzed
 match frames: queued 0, claimed 10, source verified 25, metadata/frame verified 80,
 saved 100. Status is one of `queued`, `running`, `completed`,
 `completed_with_warnings`, `failed` or `cancelled`. Fallback metadata finishes with
-warnings; it never invents codec/container information or analytics.
+warnings; it never invents codec/container information or analytics. The job
+outcome and any metadata change commit together (an attempt abandoned meanwhile
+writes neither), and the video's update time moves only when the metadata
+actually changed, so repeating preparation on an unchanged video keeps downstream
+results current.
 
 The API commits the job before enqueueing serializable job/attempt identifiers.
 Failure to submit returns 503 and persists a safe failed state for retry. It never
@@ -731,13 +800,20 @@ is not overwritten by a lost enqueue acknowledgement. Retries clear transient
 fields, increment retry count/attempt and use a new unique RQ ID. Duplicate/stale
 deliveries cannot claim the job. Normal worker errors and RQ timeout/workhorse
 failure callbacks persist safe messages; detailed exceptions go to process logs.
+An attempt stopped by its RQ time limit says so explicitly, even when the stop
+interrupted a model call that wrapped the error.
 
 Match details display selected filename/size, upload/validation activity, actual
 metadata, explicit replacement feedback and preparation jobs. Upload progress is
 an indeterminate busy state because the fetch client does not report transmitted
-bytes. **Prepare Video** and **Retry** call the real APIs. TanStack Query polls
-queued/running jobs every two seconds and stops for terminal states or failed
-refreshes; the active page remains monitored while browsing older job pages.
+bytes. **Prepare Video** and **Retry** call the real APIs. While an upload or
+replacement is in flight, every action that starts or retries a job for that match
+(preparation, pipeline, review, analytics and report) is disabled and shows "Wait
+for the video upload to finish." TanStack Query polls queued/running jobs every
+two seconds and stops for terminal states or a rejected (4xx) refresh; after a
+network or server error it keeps polling. A failed background refresh is reported
+while the last loaded data stays on screen, including unsaved calibration
+landmarks. The active page remains monitored while browsing older job pages.
 The file endpoint is available for later review; no browser video player is added.
 
 For a manual check, sign in as an assigned Coach, open a match, upload a small
@@ -754,7 +830,9 @@ support depends on the runtime. Cancellation, resume/chunked client uploads,
 automatic retention cleanup and crash reconciliation are not implemented. A hard
 process/power failure between filesystem/DB publication or DB/Redis submission
 can leave an orphan file or stale job; reconcile these during maintenance after
-confirming no upload/worker is active. Back up both SQLite and storage together.
+confirming no upload/worker is active. Each worker start removes `.partial`
+outputs and upload temporaries that nothing has written to for 24 hours; it
+never touches published files. Back up both SQLite and storage together.
 Keep the worker running to consume accepted queued jobs.
 
 ## Pitch calibration — Phase 5
@@ -780,6 +858,9 @@ POST/PUT require `video_id`, `image_points` and `pitch_points`, with optional
 headers used by the calibration frontend. Frame numbers are zero-based; timestamps/positions are those
 reported by OpenCV after seeking, so codec and variable-frame-rate seeking can
 affect precision. No full-video scan or persistent image artifact is generated.
+The API runs at most two frame extractions at once (calibration frames and saves,
+review previews and team-colour previews); another request waits up to 10 seconds
+for a slot, then gets 503 ("Frame extraction is busy. Try again in a moment.").
 
 Migration `0004_pitch_calibration` stores `PitchCalibration`, JSON landmarks and
 matrix, source frame/dimensions, creator and UTC timestamps. There is one row per
@@ -793,7 +874,12 @@ The independent `cv/homography.py` uses `cv2.findHomography`, RANSAC for more th
 four pairs (0.5 m inlier threshold), and one `cv2.perspectiveTransform` call per
 batch. `reprojection_error` is the mean Euclidean residual **in metres over all
 supplied pairs**, including RANSAC outliers. A small fitting residual is not an
-independent accuracy measurement. Calibration assumes a planar pitch and unchanged
+independent accuracy measurement. After the fit, every image landmark is projected
+and must land inside the pitch: within `1e-4` m with exactly four pairs, which fit
+exactly, or within the 0.5 m RANSAC inlier threshold with five or more pairs,
+because an over-determined fit can place a landmark on a line slightly outside it.
+A landmark further out disagrees with the fit and the save is rejected (422).
+Calibration assumes a planar pitch and unchanged
 camera pose; pan, zoom or cuts require recalibration. Camera-motion detection is
 pending. See the [OpenCV homography documentation](https://docs.opencv.org/4.x/d1/de0/tutorial_py_feature_homography.html).
 
@@ -807,12 +893,25 @@ Image clicks use the decoded frame's original pixels. Pitch clicks use Match
 metres, from top-left `(0, 0)` to bottom-right `(length, width)`. Interior pitch
 markings are schematic, especially for 5v5; use known, measured landmarks.
 
+A pitch click within 1.5 m of a standard landmark snaps to its exact position, and
+the point list names it ("snapped to …"). Every format offers the four corners,
+both ends of the halfway line and the centre spot; 11v11 adds the IFAB markings
+that fit the pitch: the penalty marks (11 m from each goal line), the centre
+circle's crossings of the halfway line (9.15 m radius), and the corners and
+goal-line ends of both penalty areas (16.5 m deep, 20.16 m either side of the goal
+centre) and goal areas (5.5 m, 9.16 m). These coordinates come only from
+`frontend/src/features/calibration/landmarks.ts`. Snapped corners are exact, which
+detection ROI filtering needs: it recognises only the exact pitch corners. Under
+each panel, image (px) and pitch (m) coordinates can also be typed and submitted
+from the keyboard; typed values are used exactly and never snapped.
+
 **Save Calibration** creates a calibration; **Update Calibration** explicitly
 replaces an existing one. Backend validation messages remain visible with the
 draft points. Quality displays the backend's **Mean reprojection error: X.XX m**,
 with unsaved changes clearly distinguished. Club Management, Players, archived
 matches and inactive clubs have a read-only view. The panels stack on small screens;
-landmark selection is intended for desktop/tablet use. No frontend homography or
+click selection is intended for desktop/tablet use, and typed entry is the
+alternative. No frontend homography or
 competing error calculation is performed.
 
 ## Player detection — Phase 6A
@@ -905,8 +1004,10 @@ up to the selected frame with a timeout; no full annotated video is generated.
 
 ## Team jersey classification — Phase 8
 
-The backend reads the current tracking CSV and seeks selected source frames using
-the existing bounded decoder. YOLO and ByteTrack are not rerun. Crops use the
+The worker reads the current tracking CSV and decodes the stored video once,
+forward and in its own process, numbering frames as detection did and keeping only
+the frames where a crop is due; there is no per-frame subprocess, seek or JPEG
+round trip. YOLO and ByteTrack are not rerun. Crops use the
 central 20–80% of each box's width and 18–55% of its height, clipped to the image.
 Invisible, tiny or malformed crops are skipped. This excludes most head, legs and
 box-edge background while retaining green jerseys. Only one decoded frame and
@@ -930,7 +1031,7 @@ actual Match teams; track IDs remain local to one tracking result.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `TEAM_SAMPLE_INTERVAL` | 15 | Minimum source-frame gap between attempts per track |
-| `TEAM_MAX_SAMPLES_PER_TRACK` | 20 | Maximum crop attempts per track, including rejected crops |
+| `TEAM_MAX_SAMPLES_PER_TRACK` | 20 | Maximum crops sampled per track, spread evenly over its lifetime; boxes too small or outside the image do not use up this budget |
 | `TEAM_MIN_SAMPLES` | 3 | Minimum valid frame samples; must be at least two |
 | `TEAM_MIN_CROP_WIDTH` / `TEAM_MIN_CROP_HEIGHT` | 8 / 8 | Minimum cropped dimensions in pixels |
 | `TEAM_UNKNOWN_THRESHOLD` | 0.6 | Minimum automatic assignment quality |
@@ -957,8 +1058,8 @@ hidden when upstream inputs change. Job summary counts describe automatic result
 
 Similar or striped kits, lighting changes, occlusion and ID switches can produce
 Unknown or incorrect groups; this method does not identify referees, goalkeepers
-or named players. Sampling covers the first bounded set of eligible track frames.
-Repeated isolated frame seeks favor bounded memory over throughput. Real-match
+or named players. Each track's sample budget is spread over its whole lifetime.
+The single forward decode reads the video up to the last sampled frame. Real-match
 accuracy, live Redis delivery and PostgreSQL remain unverified. Phase 13 provides
 the team-correction frontend. No new dependencies were needed for Phase 8.
 
@@ -995,8 +1096,8 @@ own partial output; changed video, calibration or tracking inputs make results s
 - `POST /api/matches/{match_id}/jobs/coordinate-mapping` returns 202 with a job ID.
   Current video, calibration and tracking must pass the shared version guards.
 - `GET /api/matches/{match_id}/coordinates/summary` returns total/mapped/skipped
-  rows, inside/outside counts, unique mapped tracks, first/last mapped frame and
-  source metadata. Missing or stale inputs/results return 409.
+  rows, inside/outside counts, unique mapped tracks, first/last mapped frame,
+  `edge_cut_rows` and source metadata. Missing or stale inputs/results return 409.
 
 Admin has global access; Coach/Analyst can run/read within assigned clubs. Club
 Management is read-only; Player and anonymous access are denied. Responses expose
@@ -1005,7 +1106,13 @@ processed input rows through loading, mapping, saving and completion stages.
 
 These are raw planar-pitch estimates. Calibration error, camera movement, cuts,
 occluded feet and inaccurate boxes affect positions; camera motion is not corrected
-automatically. Real-match positional accuracy remains unmeasured. Raw coordinates
+automatically. `edge_cut_rows` counts mapped positions whose box touches the
+bottom or a side edge of the frame (within one pixel). Their bottom centre is not
+the ground contact: the feet are below the image, or the centre is pulled inwards.
+No validated correction exists, so these positions are kept as measured and only
+counted; the job gets no warning status, and summaries saved before the count
+existed return null. Positional accuracy has since been measured only on fixed
+panoramic footage ([Validation summary](#validation-summary)). Raw coordinates
 feed the Phase 10 cleaner below; player analytics consume its usable cleaned output.
 
 ## Trajectory cleaning — Phase 10
@@ -1016,7 +1123,8 @@ Every source observation remains in a separate output, including rejected points
 Tracks are independent and ordered by timestamp, then frame and original row number.
 External sorting uses 4,096-row chunks and merges at most 16 runs at once; bounded
 per-track windows avoid loading the match into RAM. Attempt-owned temporary files
-are removed on completion or failure.
+are removed on completion or failure; after a killed process, the next worker
+start removes them once they are a day old.
 
 Rows more than `PITCH_BOUNDARY_TOLERANCE_METRES` (default 1.0 m) beyond the lines
 retain their raw coordinates, have `usable=false`, null clean positions and status
@@ -1354,6 +1462,12 @@ tables include snapshot coverage, centroid, width, depth, compactness, spacing,
 footprint and centroid separation where available. **Width = Y range; depth = X
 range.** Methodology and limitations accompany every report; no metric is
 recalculated or coaching judgment inferred. Tables paginate with repeated headers.
+The executive summary counts where team labels came from (manual correction,
+selected team colours or automatic colour grouping). When any automatic labels are
+used, it warns that automatic grouping does not know which club wears which kit,
+so its Team A need not be the match's Team A; correct the labels or select team
+colours, then regenerate. A share of the video shows "—" when the video duration
+is missing or shorter than the observed time.
 
 Heatmaps read saved Phase 11 occupancy cells, using the Match's actual pitch
 length (X) and width (Y). `REPORT_HEATMAP_LIMIT` defaults to **4** (allowed 0–12):
@@ -1370,6 +1484,10 @@ validates signature/end marker, readable content streams and positive page count
 before publication. Both libraries and their exact tested pins are declared in
 `backend/requirements.txt` and `backend/requirements-dev.lock`; no external PDF
 executable or browser printing is required. User text is escaped as plain text.
+The bundled Vera fonts cover little beyond Latin-1. A paragraph with other
+characters switches to DejaVu Sans (Latin Extended, Greek and Cyrillic) when it is
+installed (Ubuntu package `fonts-dejavu-core`); otherwise the report adds a note
+that some names may appear as blank boxes.
 
 Report dependencies include rendered Match metadata, active video, effective
 assignment hashes (manual overrides take precedence), and current Phase 11/12
@@ -1396,8 +1514,13 @@ is not publicly mounted, and responses expose no filesystem locations.
 | `GET /api/matches/{id}/exports/player-analytics.csv` | Current player summary plus effective team |
 | `GET /api/matches/{id}/exports/team-analytics.csv` | Current Team A/B tactical summaries |
 
-CSV exports use the existing schema fields only: 11 player columns and 15 team
-columns, with metres, seconds and explicit speed units in headers. They use UTF-8,
+CSV exports use saved results only: 18 player columns and 15 team columns, with
+metres, seconds and explicit speed units in headers. The player CSV keeps its
+first 11 columns (`track_id` to `sprint_duration_seconds`) in their original order
+and appends `peak_speed_mps`, `peak_speed_kmh`, `sprint_detection` (`measured`,
+`insufficient_observation_coverage` with blank sprint columns, or `earlier_rule`),
+`longest_continuous_seconds`, `usable_observation_count`, `video_duration_seconds`
+and `observed_coverage_percent`. They use UTF-8,
 standard quoting and blank unavailable numerical cells; no NaN/Inf/None strings,
 P95 or invented medians. Unknown remains Unknown; unavailable assignment data is
 blank. Formula-like textual prefixes (`=`, `+`, `-`, `@`, including after leading
@@ -1475,6 +1598,9 @@ Only three receive a known team; classified-only accuracy of 100% describes thos
 three, not the whole sample. Team A precision is unavailable, recall/F1 are 0;
 Team B precision is 100%, recall 11.54%, F1 20.69%. Per-clip class metrics and
 confusion matrices remain visible. Unassociated GT identities count as Unknown.
+These team figures use the frozen Phase 15 predictions. On current-code
+predictions (KPI quality branch), automatic mode classified 4/49 identities
+(8.2%), all four correct ([KPI quality report](docs/KPI_QUALITY_REPORT.md#5-team-classification-gt-qualitative)).
 
 **Calibration and pitch-coordinate accuracy are unavailable.** Selected line
 polylines do not establish four verified fit correspondences plus separate held-out
@@ -1501,10 +1627,12 @@ seeking in lossless MOV on `/mnt/d` differs from compressed-upload performance.
 The first clip was scored before the remaining two and reused without repeat YOLO.
 No fourth/fifth clip was added.
 
-The [real results overview](storage/evaluation/soccernet-gsr/20261005T190256Z-b2071b05c157/results_overview.md)
-sits beside full JSON/Markdown results, detection/tracking/team/runtime CSVs,
-confusion matrices, configuration/input/source/weights hashes and verification
-evidence. Real predictions are cached in
+The [real results overview](docs/phase15_results_overview.md) is a copy of the
+generated overview. The original, in git-ignored
+`storage/evaluation/soccernet-gsr/20261005T190256Z-b2071b05c157/`, sits beside
+full JSON/Markdown results, detection/tracking/team/runtime CSVs, confusion
+matrices, configuration/input/source/weights hashes and verification evidence.
+Real predictions are cached in
 `storage/evaluation_inputs/soccernet-gsr-distinct-games-v1/`. Source media,
 annotations, weights and results remain ignored by Git and outside SQLite.
 
@@ -1529,6 +1657,29 @@ compression, player scale, lighting and stadium conditions limit transfer to
 arbitrary user recordings or 5v5. It does not establish broad football accuracy,
 full-match identity stability, reliable team assignment or real trajectory accuracy.
 These are local metrics, not an official SoccerNet leaderboard submission.
+
+## Validation summary
+
+FOOTLYTICS was evaluated on broadcast and on wide fixed-camera footage. The
+broadcast scores are the highest but come from 18 seconds of footage; the
+five-minute panoramic validations are weaker and closer to the intended
+static-camera use.
+
+| Evaluation | Footage and scope | Headline results |
+| --- | --- | --- |
+| [Phase 15](#phase-15--computer-vision-evaluation) ([overview](docs/phase15_results_overview.md)) | SoccerNet-GSR, three broadcast 11v11 games, 18 s; broadcast only, not representative of wide or panoramic footage | Detection P/R/F1 88.64/85.45/87.01%, AP50 81.40%; IDF1 76.44%, MOTA 73.09%; automatic team coverage 6.12% (3/49) |
+| [KPI quality report](docs/KPI_QUALITY_REPORT.md) | The same SoccerNet clips with current code, synthetic paths and a 60 s fixed-camera clip | IDF1 75.35%; automatic teams 4/49 (8.2%); seeded colours 21/41 non-seed identities, 20 correct; 0.2 s movement windows; unfitted pitch markings 0.9–4.4 m off |
+| [Production KPI validation](docs/PRODUCTION_KPI_VALIDATION.md) | SoccerTrack v2, fixed 4096 × 734 panorama, five minutes, as presented (`yolo11n.pt`, 2560 px, stride 5) | Detection P/R/F1 0.896/0.534/0.669 (curated 62 s), AP50 0.507; IDF1 0.050 over five minutes; 771 track IDs for 22 players; position median 1.53 m; distance +17.2% against provider speed; sprint F1 0 |
+| [Production KPI experiments](docs/PRODUCTION_KPI_EXPERIMENTS.md) | Same match; one setting at a time, then the selected configuration (2560 px, stride 2, match 0.9) run once on held-out minutes 05:00–10:00 | Held-out P/R/F1/AP50 0.846/0.388/0.532/0.349; IDF1 0.124 over five minutes; median track 2.8 s; distance +29.2% against provider speed; 0 of 6 sprints found, 5 false |
+| [Unseen SoccerNet match](docs/SOCCERNET_NEW_MATCH_RESULTS.md) | AC Milan–Lazio broadcast, five-minute pilot, no ground truth or calibration | Detection, tracking and automatic teams ran without errors; median track 1.1 s (1,371 track IDs); 0.7% of tracks received a team; validates no accuracy |
+| [SoccerTrack 2022](docs/SOCCERTRACK_2022_VALIDATION.md) | Wide fixed panorama (2560 × 394 processing video), five minutes, drone and GNSS references; selected configuration with `yolo11n.pt` | Detection P/R/F1 0.690/0.383/0.492, AP50 0.283; IDF1 0.125, MOTA 0.222; position median 1.06 m against the drone (floor 0.90 m); distance +30.5% against GNSS and +24.7% against the drone; sprint F1 0 (exploratory) |
+| [Detector experiment](docs/DETECTOR_IMPROVEMENT_EXPERIMENT.md) | The SoccerTrack 2022 window, now a development window; `yolo11s.pt` against `yolo11n.pt`, nothing else changed | Recall 0.383 → 0.560, precision 0.690 → 0.757, AP50 0.283 → 0.450; IDF1 0.125 → 0.165; the best single track covers 10.6% of a median player's time; not confirmed on held-out data |
+
+Where a player is detected, mapped positions are metre-level. Tracks still break
+into short fragments (in the five-minute windows, a median player's best single
+track covers 3.1–10.6% of that player's time), far-side players are rarely
+detected, distance is overestimated and no sprint was validated, so per-player
+match KPIs cannot be claimed.
 
 ## Checks
 
@@ -1598,6 +1749,12 @@ CV workloads during UI tests. Existing local Playwright/Edge scripts under
 `.tools/browser-check/` exercise viewport and failure states using explicitly
 marked fixtures. Phase 18 also uses real API/browser checks without interception.
 
+The same commands run on GitHub Actions for every push and pull request
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): the backend on Ubuntu with
+Python 3.14, CPU PyTorch and `backend/requirements-wsl-cpu.lock` (structure check,
+API import, Ruff, pytest), and the frontend on Node 22 (`npm ci`, lint, tests,
+build). Browser checks and model-backed evaluation are not part of CI.
+
 Phase 15 evidence is retained: **118 focused tests, 227 CV regressions, 1,079 full
 backend tests passed, 0 failures/errors/skips** (611.22 seconds); four existing JUnit metadata
 warnings. Evaluation artifacts include `verification.json`; the measured results
@@ -1621,17 +1778,28 @@ Never present a controlled stationary QA clip as real player movement evidence.
 ## Known limitations and deferred features
 
 - Static planar homography assumes a fixed camera and valid landmarks. Broadcast
-  pans/zooms invalidate that assumption. Coordinate accuracy has **not** been
-  independently benchmarked; four-point fitting residual is not validation error.
-  A held-out spot check on the development panorama found unfitted pitch markings
-  0.9–4.4 m off (mean 2.1 m), so positions and speeds are metre-level
-  approximations ([KPI quality report](docs/KPI_QUALITY_REPORT.md#7-coordinate-validation-math-gt-like-spot-check)).
+  pans/zooms invalidate that assumption. Coordinate accuracy has been measured
+  only on fixed panoramic footage (median 1.06 m from an independent drone
+  reference on SoccerTrack 2022, against a 0.90 m calibration floor; see the
+  [Validation summary](#validation-summary)); a four-point fitting residual is not
+  validation error. A held-out spot check on the development panorama found
+  unfitted pitch markings 0.9–4.4 m off (mean 2.1 m), so positions and speeds are
+  metre-level approximations ([KPI quality report](docs/KPI_QUALITY_REPORT.md#7-coordinate-validation-math-gt-like-spot-check)).
+- A box cut by the bottom or a side edge of the frame gives a biased foot point:
+  the feet are below the image, or the box centre is pulled inwards. No validated
+  correction exists, so such positions are kept as measured and only counted
+  (`edge_cut_rows` in the coordinate summary; null for jobs saved before the count
+  existed; no warning status). No tracked box touched an edge in the panoramic
+  validation runs (0 of 132,363 rows); on the broadcast AC Milan–Lazio pilot 3.49%
+  did, 2.50% at the bottom edge ([KPI quality report](docs/KPI_QUALITY_REPORT.md#7-coordinate-validation-math-gt-like-spot-check)).
 - SoccerNet evaluation covers 18 seconds from three broadcast 11v11 games. It does
   not establish broad 5v5, user-footage or full-match performance. Automatic jersey
-  coverage was only **6.12%**; **46/49 identities were Unknown**. Manual corrections
+  coverage was only **6.12%** (**46/49 identities Unknown**) on the frozen Phase 15
+  predictions and 8.2% (4/49) on current-code predictions. Manual corrections
   are explicit user inputs, separate from automatic evaluation. User-seeded colours
-  (three labelled crops per team) now classify **28/49** identities with **27**
-  correct; automatic mode is unchanged and remains conservative.
+  (three labelled crops per team) now classify **21/41** identities that were not
+  seed players, with **20** correct (28/49 and 27 when the 8 seed players are
+  counted); automatic mode is unchanged and remains conservative.
 - CPU processing is supported but is not real time. Occlusion and identity
   switches remain; track IDs are match-specific and are not linked to named
   Player accounts. Analytics describe observed, cleaned movement/visible geometry.

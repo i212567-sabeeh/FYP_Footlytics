@@ -1,5 +1,6 @@
 """One queue boundary, injectable in tests; API requests never execute work."""
 
+import math
 from typing import Annotated, Protocol
 
 from fastapi import Depends, Request
@@ -25,7 +26,12 @@ class JobQueue(Protocol):
     ) -> None: ...
 
     def enqueue_team_tactical_analytics(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None: ...
 
     def enqueue_video_preparation(
@@ -33,27 +39,57 @@ class JobQueue(Protocol):
     ) -> None: ...
 
     def enqueue_player_detection(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None: ...
 
     def enqueue_player_tracking(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None: ...
 
     def enqueue_team_classification(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None: ...
 
     def enqueue_coordinate_mapping(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None: ...
 
     def enqueue_trajectory_cleaning(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None: ...
 
     def enqueue_player_analytics(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None: ...
 
     def discard(self, rq_job_id: str) -> None: ...
@@ -77,6 +113,16 @@ def rq_queue(settings: Settings, connection: Redis) -> Queue:
     )
 
 
+def cv_job_timeout(settings: Settings, video_seconds: float | None) -> int:
+    """The fixed CV timeout, raised in proportion to the video for long matches."""
+    scaled = (
+        math.ceil(video_seconds * settings.cv_job_timeout_per_video_second)
+        if video_seconds
+        else 0
+    )
+    return max(settings.detection_job_timeout_seconds, scaled)
+
+
 class RQJobQueue:
     def enqueue_match_report(self, job_id: int, attempt: int, rq_job_id: str) -> None:
         self._enqueue(
@@ -88,14 +134,19 @@ class RQJobQueue:
         )
 
     def enqueue_team_tactical_analytics(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None:
         self._enqueue(
             "app.workers.team_analytics.analyze_teams",
             job_id,
             attempt,
             rq_job_id,
-            self.settings.detection_job_timeout_seconds,
+            cv_job_timeout(self.settings, video_seconds),
         )
 
     def __init__(self, settings: Settings):
@@ -118,69 +169,99 @@ class RQJobQueue:
         )
 
     def enqueue_player_detection(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None:
         self._enqueue(
             "app.workers.player_detection.detect_players",
             job_id,
             attempt,
             rq_job_id,
-            self.settings.detection_job_timeout_seconds,
+            cv_job_timeout(self.settings, video_seconds),
         )
 
     def enqueue_player_tracking(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None:
         self._enqueue(
             "app.workers.player_tracking.track_players",
             job_id,
             attempt,
             rq_job_id,
-            self.settings.detection_job_timeout_seconds,
+            cv_job_timeout(self.settings, video_seconds),
         )
 
     def enqueue_team_classification(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None:
         self._enqueue(
             "app.workers.team_classification.classify_teams",
             job_id,
             attempt,
             rq_job_id,
-            self.settings.detection_job_timeout_seconds,
+            cv_job_timeout(self.settings, video_seconds),
         )
 
     def enqueue_coordinate_mapping(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None:
         self._enqueue(
             "app.workers.coordinate_mapping.map_coordinates",
             job_id,
             attempt,
             rq_job_id,
-            self.settings.detection_job_timeout_seconds,
+            cv_job_timeout(self.settings, video_seconds),
         )
 
     def enqueue_trajectory_cleaning(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None:
         self._enqueue(
             "app.workers.trajectory_cleaning.clean_trajectories",
             job_id,
             attempt,
             rq_job_id,
-            self.settings.detection_job_timeout_seconds,
+            cv_job_timeout(self.settings, video_seconds),
         )
 
     def enqueue_player_analytics(
-        self, job_id: int, attempt: int, rq_job_id: str
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
     ) -> None:
         self._enqueue(
             "app.workers.player_analytics.analyze_players",
             job_id,
             attempt,
             rq_job_id,
-            self.settings.detection_job_timeout_seconds,
+            cv_job_timeout(self.settings, video_seconds),
         )
 
     def discard(self, rq_job_id: str) -> None:

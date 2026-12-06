@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
@@ -74,7 +75,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   vi.stubGlobal('URL', class extends URL { static createObjectURL = createObjectURL; static revokeObjectURL = revokeObjectURL })
 })
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); focusManager.setFocused(undefined) })
+/** A return to the browser tab: TanStack Query refetches stale focus-enabled queries. */
+const returnToTab = () => act(async () => { focusManager.setFocused(false); focusManager.setFocused(true) })
 
 describe('detection and tracking review', () => {
   it('opens from Match Details and displays real response summaries and protected previews', async () => {
@@ -299,6 +302,42 @@ describe('review workspace frame navigation and processing', () => {
     fireEvent.click(panel('Player Detection').getByRole('button', { name: 'Try again' }))
     expect(await panel('Player Detection').findByRole('img', { name: 'Player detection preview' })).toBeVisible()
   })
+  it('keeps the review and chosen frame mounted when a background refresh fails', async () => {
+    renderPage(); await loaded()
+    fireEvent.click(trackingPanel().getByRole('button', { name: 'Next frame' }))
+    expect(await trackingPanel().findByText(caption(2))).toBeVisible()
+    fetchMock.mockImplementation((input, options) => /^\/api\/matches\/1\/(video|jobs|detections\/summary|tracking\/summary)$/.test(new URL(String(input), 'http://localhost').pathname)
+      ? Promise.resolve(json({ detail: 'Unavailable.' }, 503)) : defaultApi(input, options))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh review' }))
+    // The video, jobs and both summaries fail to refresh; their last results stay visible.
+    await waitFor(() => expect(screen.getAllByText('The server could not complete the request. Please try again.')).toHaveLength(4))
+    expect(trackingPanel().getByText(caption(2))).toBeVisible()
+    expect(screen.getByRole('img', { name: 'Player detection preview' })).toBeVisible()
+  })
+  it('keeps summaries and the chosen frame when only an unrelated job changes', async () => {
+    renderPage(); await loaded()
+    fireEvent.click(trackingPanel().getByRole('button', { name: 'Next frame' }))
+    expect(await trackingPanel().findByText(caption(2))).toBeVisible()
+    const reloads = fetchMock.mock.calls.filter(([url]) => /\/(summary|preview)(\?|$)/.test(String(url))).length
+    state.jobs = [{ ...job, id: 9, job_type: 'team_classification', status: 'running', progress_percent: 10, current_stage: 'classifying' }, ...state.jobs]
+    await returnToTab()
+    // The new job list is on screen (it blocks new runs), yet the review results are untouched.
+    expect(await screen.findAllByText('A processing job is queued or running.')).toHaveLength(2)
+    expect(trackingPanel().getByText(caption(2))).toBeVisible()
+    expect(fetchMock.mock.calls.filter(([url]) => /\/(summary|preview)(\?|$)/.test(String(url)))).toHaveLength(reloads)
+  })
+  it('keeps the shown frame while an explicit refresh reloads the same result', async () => {
+    renderPage(); await loaded()
+    fireEvent.click(trackingPanel().getByRole('button', { name: 'Next frame' }))
+    expect(await trackingPanel().findByText(caption(2))).toBeVisible()
+    const frames = requestedFrames().length
+    fetchMock.mockImplementation((input, options) => String(input).includes('/tracking/preview')
+      ? new Promise<Response>(() => undefined) : defaultApi(input, options))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh review' }))
+    await waitFor(() => expect(requestedFrames()).toHaveLength(frames + 1))
+    expect(trackingPanel().getByText(caption(2))).toBeVisible()
+    expect(trackingPanel().getByRole('img', { name: 'Player tracking preview' })).toBeVisible()
+  })
   it('lets read-only roles navigate frames without processing controls', async () => {
     state.role = 'club_management'
     renderPage(); await loaded()
@@ -317,6 +356,20 @@ describe('review workspace frame navigation and processing', () => {
     await waitFor(() => expect(retry).toBeEnabled())
     fireEvent.click(retry)
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, options]) => String(url).endsWith('/jobs/7/retry') && options?.method === 'POST')).toBe(true))
+  })
+  it('blocks review runs while a video upload started on Match Details is in flight', async () => {
+    fetchMock.mockImplementation((input, options) => options?.method === 'PUT' ? new Promise<Response>(() => undefined) : defaultApi(input, options))
+    renderPage('/matches/1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace Video' }))
+    fireEvent.change(screen.getByLabelText('Replacement video file'), { target: { files: [new File(['fixture'], 'new.mp4', { type: 'video/mp4' })] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Upload replacement' }))
+    await screen.findByRole('button', { name: 'Uploading…' })
+    // The upload continues after leaving the page, so the review must still wait for it.
+    fireEvent.click(screen.getByRole('link', { name: 'Player Detection & Tracking Review' }))
+    await loaded()
+    expect(screen.getAllByText('Wait for the video upload to finish.')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Run detection' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Run tracking' })).toBeDisabled()
   })
   it('shows running progress and blocks new runs while a job is active', async () => {
     state.jobs = [{ ...job, id: 8, status: 'running', progress_percent: 55, current_stage: 'detecting_players' }, { ...job, id: 4, job_type: 'player_tracking' }]

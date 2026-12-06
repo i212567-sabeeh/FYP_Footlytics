@@ -55,6 +55,18 @@ class Settings(BaseSettings):
     detection_frame_stride: int = Field(default=1, ge=1, le=10000)
     detection_roi_enabled: bool = True
     detection_job_timeout_seconds: int = Field(default=21600, ge=60)
+    # Warn when fewer confident players than this are found per sampled frame on
+    # average: broadcast frames show far more, and wide footage at the default
+    # inference size finds very few. 0 disables the warning.
+    detection_low_count_warning: float = Field(
+        default=3, ge=0, le=100, allow_inf_nan=False
+    )
+    # CV jobs may run this many seconds per second of video, never less than the
+    # timeout above. YOLO11s at 2560 px on a laptop CPU took 0.35 s a frame, about
+    # 9x real time at 25 fps; 20 leaves room for battery power or slower machines.
+    cv_job_timeout_per_video_second: float = Field(
+        default=20, gt=0, le=1000, allow_inf_nan=False
+    )
     track_high_thresh: float = Field(default=0.25, gt=0, le=1, allow_inf_nan=False)
     # Also the detector's inference floor, so zero would store every candidate.
     track_low_thresh: float = Field(default=0.1, gt=0, lt=1, allow_inf_nan=False)
@@ -107,6 +119,15 @@ class Settings(BaseSettings):
     tactics_min_players_per_team: int = Field(default=3, ge=2, le=22)
     device: str = "auto"
     max_upload_size: int = Field(default=2 * 1024**3, gt=0)
+    # Every other request body is small JSON; refuse larger ones before reading.
+    max_request_body_bytes: int = Field(default=1024**2, ge=1024)
+    # Failed sign-ins per client address and email, and sign-up requests per
+    # client address, within a sliding window. Counts live in the API process.
+    login_failure_limit: int = Field(default=10, ge=1, le=1000)
+    login_failure_window_seconds: int = Field(default=300, ge=1, le=86400)
+    signup_rate_limit: int = Field(default=10, ge=1, le=1000)
+    signup_rate_window_seconds: int = Field(default=3600, ge=1, le=86400)
+    # Reserved: no processing profile is applied yet; the settings above apply.
     default_processing_profile: str = "balanced"
 
     @model_validator(mode="after")
@@ -126,6 +147,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 "PLAYER_PEAK_SPEED_WINDOW_SECONDS must be at least "
                 "PLAYER_SPEED_WINDOW_SECONDS"
+            )
+        # Preparation may run ffprobe and then the OpenCV fallback, each bounded
+        # by the inspection timeout; RQ must not stop the attempt before them.
+        if self.rq_job_timeout_seconds <= 2 * self.video_inspection_timeout_seconds:
+            raise ValueError(
+                "RQ_JOB_TIMEOUT_SECONDS must exceed twice "
+                "VIDEO_INSPECTION_TIMEOUT_SECONDS"
             )
         return self
 

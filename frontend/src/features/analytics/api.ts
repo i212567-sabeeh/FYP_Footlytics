@@ -17,33 +17,34 @@ export function jobVersion(jobs: ProcessingJob[], kinds: readonly JobType[]): st
     .map((job) => `${job.id}:${job.status}:${job.retry_count}`).join('|')
 }
 
+// One result version never changes, so window focus, remounts and tab switches
+// must not refetch (and briefly hide) it. Refresh and invalidation still reload it.
 export function usePlayerAnalytics(matchId: number, version: string, offset: number) {
-  return useQuery({ queryKey: [...playerKey(matchId), version, 'list', offset], gcTime: 0,
+  return useQuery({ queryKey: [...playerKey(matchId), version, 'list', offset], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
     queryFn: ({ signal }) => listRecords<PlayerAnalytics>(`matches/${matchId}/player-analytics`, { offset, limit: 25 }, signal) })
 }
 export function useTrackCoverage(matchId: number, version: string) {
-  // One result version never changes, so switching tabs must not refetch it.
-  return useQuery({ queryKey: [...playerKey(matchId), version, 'coverage'], staleTime: Infinity,
+  return useQuery({ queryKey: [...playerKey(matchId), version, 'coverage'], staleTime: Infinity, refetchOnWindowFocus: false,
     queryFn: ({ signal }) => apiRequest<TrackCoverageSummary>(`matches/${matchId}/player-analytics/summary`, { signal }) })
 }
 export function usePlayerDetail(matchId: number, version: string, trackId: number | null) {
-  return useQuery({ queryKey: [...playerKey(matchId), version, 'detail', trackId], gcTime: 0, enabled: trackId !== null,
+  return useQuery({ queryKey: [...playerKey(matchId), version, 'detail', trackId], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, enabled: trackId !== null,
     queryFn: ({ signal }) => apiRequest<PlayerAnalytics>(`matches/${matchId}/player-analytics/${trackId}`, { signal }) })
 }
 export function useHeatmap(matchId: number, version: string, trackId: number | null) {
-  return useQuery({ queryKey: [...playerKey(matchId), version, 'heatmap', trackId], gcTime: 0, enabled: trackId !== null,
+  return useQuery({ queryKey: [...playerKey(matchId), version, 'heatmap', trackId], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, enabled: trackId !== null,
     queryFn: ({ signal }) => apiRequest<TrackHeatmap>(`matches/${matchId}/player-analytics/${trackId}/heatmap`, { signal }) })
 }
 export function useTeamAnalytics(matchId: number, version: string) {
-  return useQuery({ queryKey: [...tacticsKey(matchId), version, 'summary'], gcTime: 0,
+  return useQuery({ queryKey: [...tacticsKey(matchId), version, 'summary'], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
     queryFn: ({ signal }) => apiRequest<TeamAnalytics>(`matches/${matchId}/team-analytics`, { signal }) })
 }
 export function useTrajectoryResult(matchId: number, version: string) {
-  return useQuery({ queryKey: [...trajectoryKey(matchId), version], gcTime: 0,
+  return useQuery({ queryKey: [...trajectoryKey(matchId), version], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
     queryFn: ({ signal }) => apiRequest<TrajectoryResult>(`matches/${matchId}/trajectories/summary`, { signal }) })
 }
 export function useAssignments(matchId: number, version: string) {
-  return useQuery({ queryKey: [...assignmentsKey(matchId), version], gcTime: 0,
+  return useQuery({ queryKey: [...assignmentsKey(matchId), version], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
     // Assignment metadata is per track, not per frame. Traverse bounded pages so
     // tracks beyond page one are never incorrectly labelled Unknown in the table.
     queryFn: async ({ signal }) => {
@@ -59,7 +60,7 @@ export function useAssignments(matchId: number, version: string) {
     } })
 }
 export function useTeamSeries(matchId: number, version: string, jobId: number, offset: number) {
-  return useQuery({ queryKey: [...tacticsKey(matchId), version, 'series', { teams: ['team_a', 'team_b'], jobId, offset, limit: SERIES_LIMIT }], gcTime: 0,
+  return useQuery({ queryKey: [...tacticsKey(matchId), version, 'series', { teams: ['team_a', 'team_b'], jobId, offset, limit: SERIES_LIMIT }], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       const [a, b] = await Promise.all(['team_a', 'team_b'].map((team) =>
         listRecords<TeamSnapshot>(`matches/${matchId}/team-analytics/${team}/series`, { offset, limit: SERIES_LIMIT }, signal)))

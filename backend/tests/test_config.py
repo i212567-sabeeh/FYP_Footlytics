@@ -51,3 +51,18 @@ def test_model_confidence_must_be_valid(value: float) -> None:
 )
 def test_other_database_urls_are_preserved(url: str) -> None:
     assert Settings(_env_file=None, database_url=url).database_url == url
+
+
+def test_preparation_timeout_outlasts_both_inspection_subprocesses() -> None:
+    # Preparation may run ffprobe and then the OpenCV fallback, each with its own
+    # VIDEO_INSPECTION_TIMEOUT_SECONDS; RQ must not stop the job first.
+    with pytest.raises(ValidationError, match="RQ_JOB_TIMEOUT_SECONDS"):
+        Settings(
+            _env_file=None,
+            rq_job_timeout_seconds=60,
+            video_inspection_timeout_seconds=30,
+        )
+    accepted = Settings(
+        _env_file=None, rq_job_timeout_seconds=61, video_inspection_timeout_seconds=30
+    )
+    assert accepted.rq_job_timeout_seconds == 61

@@ -2,29 +2,30 @@
 
 import logging
 import time
+from contextlib import ExitStack
 
-import cv2
-import numpy as np
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.jobs import JobStatus, JobType
 from app.core.teams import TrackTeam
+from app.cv.detector import DetectionError, Image
 from app.cv.team_classifier import Appearance
 from app.cv.team_pipeline import (
     ClassificationError,
     ClassificationRun,
     classify_tracking,
 )
+from app.cv.video import VideoFrames
 from app.database.base import utc_now
 from app.database.session import create_database_engine, create_session_factory
 from app.models.football import Match
 from app.models.media import ProcessingJob
 from app.models.team_assignment import TrackTeamAssignment
 from app.services.domain_common import DomainError
-from app.services.frame_service import extract_frame
 from app.services.result_inputs import ResultSource, current_result
+from app.services.storage_service import StorageService
 from app.services.team_assignment_service import assignment_query, tracking_version
 from app.services.team_color_service import color_snapshot
 from app.workers.state import fail, transition
@@ -75,7 +76,7 @@ def classify_teams(processing_job_id: int, attempt: int) -> None:
                     if isinstance(error, DomainError)
                     else "Team classification failed. Check worker logs and retry."
                 )
-                fail(session, processing_job_id, attempt, message)
+                fail(session, processing_job_id, attempt, message, error)
                 raise
     finally:
         engine.dispose()
@@ -133,21 +134,35 @@ def _classify(session: Session, job_id: int, attempt: int, settings: Settings) -
             _running(session, job_id, attempt, progress_percent=percent)
             last_percent, last_update = percent, now
 
-    def load_frame(number: int):
-        frame = extract_frame(source.video, 0, settings, frame_number=number)
-        return cv2.imdecode(np.frombuffer(frame.jpeg, np.uint8), cv2.IMREAD_COLOR)
-
+    video_path = StorageService(settings).resolve(source.video.relative_storage_path)
     assert source.tracking is not None
-    run = classify_tracking(
-        source.path,
-        source.detection,
-        source.tracking,
-        source.video.duration_seconds,
-        settings,
-        load_frame=load_frame,
-        progress=progress,
-        prototypes=prototypes,
-    )
+    # One forward decode in this worker, numbered as detection numbered it: no
+    # per-frame process, seek or JPEG round trip. Opened only if a crop is due.
+    with ExitStack() as stack:
+        frames: VideoFrames | None = None
+
+        def load_frame(number: int) -> Image:
+            nonlocal frames
+            if frames is None:
+                frames = stack.enter_context(VideoFrames(video_path))
+            return frames.frame(number)
+
+        try:
+            run = classify_tracking(
+                source.path,
+                source.detection,
+                source.tracking,
+                source.video.duration_seconds,
+                settings,
+                load_frame=load_frame,
+                progress=progress,
+                prototypes=prototypes,
+            )
+        except DetectionError as error:
+            raise ClassificationError(
+                "The stored video could not be decoded for jersey sampling. "
+                "Check the source video and retry."
+            ) from error
     _running(session, job_id, attempt, current_stage="saving_team_assignments")
     _publish(session, job_id, attempt, source, run, settings)
     logger.info(

@@ -3,7 +3,8 @@
 import logging
 from dataclasses import asdict
 
-from sqlalchemy import update
+from rq.utils import now as rq_now
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -14,6 +15,7 @@ from app.models.media import MatchVideo, ProcessingJob
 from app.services.domain_common import DomainError
 from app.services.storage_service import StorageService
 from app.services.video_inspection import inspect_video
+from app.workers.state import TIME_LIMIT_MESSAGE
 from app.workers.state import fail as _fail
 from app.workers.state import transition as _transition
 
@@ -60,7 +62,7 @@ def prepare_video(processing_job_id: int, attempt: int) -> None:
                 logger.exception(
                     "Video preparation failed for job %s", processing_job_id
                 )
-                _fail(session, processing_job_id, attempt, safe_message)
+                _fail(session, processing_job_id, attempt, safe_message, error)
                 raise
     finally:
         engine.dispose()
@@ -100,21 +102,14 @@ def _prepare(session: Session, job_id: int, attempt: int, settings) -> None:
         progress_percent=80,
     ):
         return
-    # The active job blocks API replacement. Keep the row predicate as an extra
-    # guard if a source is retired by a future internal maintenance operation.
-    result = session.execute(
-        update(MatchVideo)
-        .where(MatchVideo.id == video_id, MatchVideo.is_active.is_(True))
-        .values(**asdict(metadata), updated_at=utc_now())
-    )
-    if result.rowcount != 1:
-        raise DomainError(409, "The source video was replaced during preparation.")
     status = (
         JobStatus.COMPLETED_WITH_WARNINGS
         if metadata.warning_message
         else JobStatus.COMPLETED
     )
-    _transition(
+    # The job outcome and any metadata change commit together: an attempt that
+    # was abandoned meanwhile must not write to the video row.
+    if not _transition(
         session,
         job_id,
         attempt,
@@ -125,34 +120,74 @@ def _prepare(session: Session, job_id: int, attempt: int, settings) -> None:
         finished_at=utc_now(),
         warning_message=metadata.warning_message,
         error_message=None,
-    )
+        commit=False,
+    ):
+        session.rollback()
+        return
+    # The active job blocks API replacement. Keep the row predicate as an extra
+    # guard if a source is retired by a future internal maintenance operation.
+    fields = asdict(metadata)
+    stored = session.execute(
+        select(*(getattr(MatchVideo, name) for name in fields)).where(
+            MatchVideo.id == video_id, MatchVideo.is_active.is_(True)
+        )
+    ).one_or_none()
+    if stored is None:
+        raise DomainError(409, "The source video was replaced during preparation.")
+    # Tracking-based result versions include video.updated_at, so only a real
+    # metadata change may move it; identical re-inspection keeps results current.
+    changes = {
+        name: value for name, value in fields.items() if getattr(stored, name) != value
+    }
+    if changes:
+        session.execute(
+            update(MatchVideo)
+            .where(MatchVideo.id == video_id)
+            .values(**changes, updated_at=utc_now())
+        )
+    session.commit()
     logger.info("Processing job %s completed with status %s", job_id, status)
 
 
-def _record_external_failure(job) -> None:
+def _record_external_failure(
+    job, error: BaseException | None = None, *, timed_out: bool = False
+) -> None:
     """RQ timeout/worker-failure hook also creates its own database session."""
     job_id = job.kwargs.get("processing_job_id")
     attempt = job.kwargs.get("attempt")
     if not isinstance(job_id, int) or not isinstance(attempt, int):
         return
+    message = (
+        TIME_LIMIT_MESSAGE
+        if timed_out
+        else "The processing worker stopped before completion. Retry the job."
+    )
     engine = create_database_engine(get_settings().database_url)
     try:
         with create_session_factory(engine)() as session:
-            _fail(
-                session,
-                job_id,
-                attempt,
-                "The processing worker stopped before completion. Retry the job.",
-            )
+            _fail(session, job_id, attempt, message, error)
     finally:
         engine.dispose()
+
+
+def _past_time_limit(job) -> bool:
+    """Whether the horse had run for its whole RQ time limit when it was lost.
+
+    RQ's monitor stamps started_at and kills a horse 60 s past the limit, passing
+    no exit status, so elapsed time is the only evidence of a time-limit stop.
+    """
+    timeout, started = getattr(job, "timeout", None), getattr(job, "started_at", None)
+    if not isinstance(timeout, int | float) or timeout <= 0 or started is None:
+        return False
+    return (rq_now() - started).total_seconds() >= timeout
 
 
 def record_rq_failure(
     job, connection, exception_type, exception_value, traceback
 ) -> None:
-    _record_external_failure(job)
+    # A time limit that fires outside the job's own handler reaches RQ instead.
+    _record_external_failure(job, exception_value)
 
 
 def record_workhorse_failure(job, retpid, ret_val, rusage) -> None:
-    _record_external_failure(job)
+    _record_external_failure(job, timed_out=_past_time_limit(job))

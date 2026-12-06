@@ -11,6 +11,10 @@ from numpy.typing import ArrayLike, NDArray
 
 Matrix = NDArray[np.float64]
 
+# RANSAC inlier-selection threshold in pitch metres (destination units). It is a
+# consistency bound for over-determined fits, not a claimed measurement accuracy.
+RANSAC_THRESHOLD_METRES = 0.5
+
 
 def _points(points: ArrayLike, minimum: int = 1) -> Matrix:
     try:
@@ -139,7 +143,7 @@ def compute_homography(
     image_points: ArrayLike,
     pitch_points: ArrayLike,
     *,
-    ransac_threshold_metres: float = 0.5,
+    ransac_threshold_metres: float = RANSAC_THRESHOLD_METRES,
 ) -> Matrix:
     """Fit image pixels to metres; use RANSAC with more than four pairs.
 
@@ -183,7 +187,7 @@ def leave_one_out_errors(
     image_points: ArrayLike,
     pitch_points: ArrayLike,
     *,
-    ransac_threshold_metres: float = 0.5,
+    ransac_threshold_metres: float = RANSAC_THRESHOLD_METRES,
 ) -> list[float] | None:
     """Metres between each landmark and its position predicted by a homography
     fitted WITHOUT it; None with fewer than five pairs (every fold needs four).

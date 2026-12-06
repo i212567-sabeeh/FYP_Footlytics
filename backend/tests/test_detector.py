@@ -281,6 +281,25 @@ def test_timestamp_fallback_is_explicit_and_early_eof_is_a_failure(
     assert capture.released
 
 
+def test_forward_frame_access_returns_frames_in_detection_numbering(tmp_path):
+    path = tmp_path / "levels.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
+    assert writer.isOpened()
+    for value in (10, 40, 80, 120, 160, 200):
+        writer.write(np.full((48, 64, 3), value, np.uint8))
+    writer.release()
+    with VideoFrames(path) as frames:
+        decoded = [frame.image for frame in frames]
+    with VideoFrames(path) as frames:
+        selected = {number: frames.frame(number) for number in (0, 2, 3, 5)}
+        with pytest.raises(DetectionError, match="increasing order"):
+            frames.frame(3)
+        with pytest.raises(DetectionError, match="ended before"):
+            frames.frame(6)
+    for number, image in selected.items():
+        assert np.array_equal(image, decoded[number])
+
+
 def test_csv_records_exact_pixels_and_metadata_and_empty_results_have_headers(settings):
     frame = VideoFrame(7, 0.25, np.zeros((48, 64, 3), np.uint8), False)
     with DetectionArtifact(settings, 1, 2, 3, 0) as artifact:

@@ -59,7 +59,7 @@ export function progressText(job: ProcessingJob): string {
   return `${job.progress_percent}% complete${job.current_stage ? ` · ${job.current_stage.replaceAll('_', ' ')}` : ''}`
 }
 
-function field(data: unknown, name: 'status' | 'video_id'): unknown {
+function field(data: unknown, name: 'status' | 'video_id' | 'total' | 'unique_tracks'): unknown {
   return typeof data === 'object' && data !== null && name in data ? (data as Record<string, unknown>)[name] : undefined
 }
 
@@ -67,12 +67,16 @@ function field(data: unknown, name: 'status' | 'video_id'): unknown {
  * A job stage is Completed only when the backend's current-result endpoint
  * confirms a result for the current video and inputs; an old successful job
  * alone never counts. Running work and failed latest attempts come from jobs.
+ * `emptyPageIsResult` is false for a paginated probe that answers an empty page
+ * before any result exists; its empty page then means not started, or stale
+ * after a successful job.
  */
-export function resolveJobStage(type: JobType, jobs: readonly ProcessingJob[], probe: Probe<unknown>, videoId: number): StageView {
+export function resolveJobStage(type: JobType, jobs: readonly ProcessingJob[], probe: Probe<unknown>, videoId: number, emptyPageIsResult = true): StageView {
   const latest = latestOf(jobs, type)
   if (latest && isActiveJob(latest)) return { key: type, state: latest.status, job: latest, detail: progressText(latest) }
   const resultVideo = field(probe.data, 'video_id')
-  if (probe.data !== undefined && !probe.error && (resultVideo === undefined || resultVideo === videoId)) {
+  const emptyPage = !emptyPageIsResult && !probe.error && field(probe.data, 'total') === 0
+  if (probe.data !== undefined && !probe.error && !emptyPage && (resultVideo === undefined || resultVideo === videoId)) {
     // The latest successful job published the current result, so its warning explains it.
     const success = latestSuccess(jobs, type)
     const warned = field(probe.data, 'status') === 'completed_with_warnings' || success?.status === 'completed_with_warnings'
@@ -80,6 +84,9 @@ export function resolveJobStage(type: JobType, jobs: readonly ProcessingJob[], p
       detail: ended(latest) ? 'The latest attempt did not finish; the saved result is still current.' : warned ? success?.warning_message ?? undefined : undefined }
   }
   if (latest && ended(latest)) return { key: type, state: latest.status, job: latest, detail: latest.error_message ?? undefined }
+  if (emptyPage) return latestSuccess(jobs, type)
+    ? { key: type, state: 'stale', job: latest, detail: 'The saved result does not match the current inputs.' }
+    : { key: type, state: 'not_started' }
   if (probe.error) {
     if (!unavailable(probe.error)) return { key: type, state: 'unknown', detail: probe.error.message }
     // A completed job whose result is no longer current must be regenerated.
@@ -155,7 +162,15 @@ export function resolvePipeline(evidence: PipelineEvidence): Record<StageKey, St
   const jobs = evidence.jobs.filter((job) => job.video_id === current.id)
   views.video_preparation = resolvePreparation(evidence.preparation, current.id)
   views.calibration = resolveCalibration(evidence.calibration, current, evidence.match)
-  for (const stage of RESULT_STAGES) views[stage] = resolveJobStage(stage, jobs, evidence.results[stage], current.id)
+  // Team assignments list an empty page for current tracking until the classifier
+  // publishes rows. As on the analytics page, an empty list is the classifier's
+  // result only when the current tracking result has no tracks. Player analytics
+  // answer 409 until a current result exists, so their empty page is a result.
+  const noTracks = field(evidence.results.player_tracking.data, 'unique_tracks') === 0
+  for (const stage of RESULT_STAGES) {
+    const emptyPageIsResult = stage !== 'team_classification' || (noTracks && Boolean(latestSuccess(jobs, stage)))
+    views[stage] = resolveJobStage(stage, jobs, evidence.results[stage], current.id, emptyPageIsResult)
+  }
   views.match_report = resolveReport(jobs, evidence.report)
   return views
 }

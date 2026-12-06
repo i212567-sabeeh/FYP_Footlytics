@@ -82,7 +82,13 @@ def get_job(session: Session, user: User, job_id: int) -> ProcessingJob:
     job = session.get(ProcessingJob, job_id)
     if job is None:
         raise DomainError(404, "Processing job not found")
-    get_match(session, user, job.match_id)
+    try:
+        get_match(session, user, job.match_id)
+    except DomainError as error:
+        # Another club's job answers exactly like a missing one.
+        if error.status_code == 404:
+            raise DomainError(404, "Processing job not found") from None
+        raise
     return job
 
 
@@ -126,21 +132,37 @@ def _commit_queued(session: Session, job: ProcessingJob) -> None:
 def _enqueue(session: Session, job: ProcessingJob, queue: JobQueue) -> ProcessingJob:
     job_id, attempt, rq_id = job.id, job.attempt, job.rq_job_id
     assert rq_id is not None
+    # CV time limits grow with the source video; the queue applies the policy.
+    video = session.get(MatchVideo, job.video_id)
+    seconds = video.duration_seconds if video is not None else None
+    session.commit()  # End that read: a failed submission below must write.
     try:
         if job.job_type == JobType.PLAYER_DETECTION:
-            queue.enqueue_player_detection(job_id, attempt, rq_id)
+            queue.enqueue_player_detection(
+                job_id, attempt, rq_id, video_seconds=seconds
+            )
         elif job.job_type == JobType.PLAYER_TRACKING:
-            queue.enqueue_player_tracking(job_id, attempt, rq_id)
+            queue.enqueue_player_tracking(job_id, attempt, rq_id, video_seconds=seconds)
         elif job.job_type == JobType.TEAM_CLASSIFICATION:
-            queue.enqueue_team_classification(job_id, attempt, rq_id)
+            queue.enqueue_team_classification(
+                job_id, attempt, rq_id, video_seconds=seconds
+            )
         elif job.job_type == JobType.COORDINATE_MAPPING:
-            queue.enqueue_coordinate_mapping(job_id, attempt, rq_id)
+            queue.enqueue_coordinate_mapping(
+                job_id, attempt, rq_id, video_seconds=seconds
+            )
         elif job.job_type == JobType.TRAJECTORY_CLEANING:
-            queue.enqueue_trajectory_cleaning(job_id, attempt, rq_id)
+            queue.enqueue_trajectory_cleaning(
+                job_id, attempt, rq_id, video_seconds=seconds
+            )
         elif job.job_type == JobType.PLAYER_ANALYTICS:
-            queue.enqueue_player_analytics(job_id, attempt, rq_id)
+            queue.enqueue_player_analytics(
+                job_id, attempt, rq_id, video_seconds=seconds
+            )
         elif job.job_type == JobType.TEAM_TACTICAL_ANALYTICS:
-            queue.enqueue_team_tactical_analytics(job_id, attempt, rq_id)
+            queue.enqueue_team_tactical_analytics(
+                job_id, attempt, rq_id, video_seconds=seconds
+            )
         elif job.job_type == JobType.MATCH_REPORT:
             queue.enqueue_match_report(job_id, attempt, rq_id)
         else:

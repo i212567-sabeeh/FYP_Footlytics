@@ -5,6 +5,11 @@ and Redis behaviour is simulated at the RQ boundary.
 """
 
 import logging
+import os
+import subprocess
+import sys
+import time
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +17,8 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from rq.exceptions import DequeueTimeout
 from rq.serializers import JSONSerializer
+from rq.utils import now as rq_now
+from rq.worker import Worker
 
 from app.workers import runner
 from app.workers.queue import redis_connection, rq_queue
@@ -139,6 +146,9 @@ def test_max_idle_time_still_ends_an_idle_wait(idle_worker, monkeypatch):
 
 
 class FakeWorker:
+    horse_pid = 0  # RQ resets this once it has reaped a finished work horse.
+    monitored_job = None  # As FootlyticsWorker: no job monitored.
+
     def __init__(self, behaviour):
         self.behaviour = behaviour
         self.stop_requested = False
@@ -161,8 +171,8 @@ def supervise(settings, workers, probes, **kwargs):
         settings,
         build=build,
         probe=lambda: probe_results.pop(0) if probe_results else True,
-        sleep=slept.append,
-        clock=lambda: 0.0,
+        sleep=kwargs.pop("sleep", slept.append),
+        clock=kwargs.pop("clock", lambda: 0.0),
         **kwargs,
     )
     return result, built, slept
@@ -199,6 +209,140 @@ def test_redis_error_during_work_rebuilds_the_worker(settings, caplog):
     log = messages(caplog)
     assert any(m.startswith("Worker loop interrupted by a Redis error") for m in log)
     assert any(m.startswith("Worker recovered") for m in log)
+
+
+def test_a_job_still_running_after_a_redis_error_finishes_before_a_new_loop(
+    settings, caplog
+):
+    events = []
+
+    def outage_during_job(worker):
+        # RQ's horse monitor raised while the forked work horse ran a CV job.
+        worker.horse_pid = 4321
+        worker.poll_horse = lambda: events.append(("reaped", worker.horse_pid)) or 0
+        raise RedisConnectionError("Connection reset by peer")
+
+    def next_loop(worker):
+        events.append("next loop")
+        return stop(worker)
+
+    with caplog.at_level(logging.INFO, logger="app.workers.runner"):
+        code, built, _ = supervise(
+            settings, [outage_during_job, next_loop], [True, False, True]
+        )
+    assert code == 0 and len(built) == 2
+    assert events == [("reaped", 4321), "next loop"]
+    assert any("waiting for it to finish" in m for m in messages(caplog))
+
+
+def test_a_stop_request_while_waiting_for_the_job_ends_the_worker(settings, caplog):
+    def outage_during_job(worker):
+        worker.horse_pid = 4321
+
+        def poll_horse():  # SIGTERM arrives while the job finishes.
+            worker.stop_requested = True
+            return 0
+
+        worker.poll_horse = poll_horse
+        raise RedisConnectionError("Connection reset by peer")
+
+    with caplog.at_level(logging.INFO, logger="app.workers.runner"):
+        code, built, _ = supervise(settings, [outage_during_job], [True, True])
+    assert code == 0 and len(built) == 1
+    assert messages(caplog)[-1] == "Worker exiting permanently: stop requested"
+
+
+def lost_job(events, job, statuses):
+    """A worker loop that lost Redis while the work horse kept running."""
+
+    def outage_during_job(worker):
+        worker.horse_pid = 4321
+        worker.monitored_job = job
+        worker.poll_horse = lambda: statuses.pop(0) if statuses else None
+        worker.kill_horse = lambda: events.append("killed")
+        worker.wait_for_horse = lambda: events.append("reaped")
+        worker.handle_work_horse_killed = lambda job, pid, status, rusage: (
+            events.append(("recorded", job.id, pid, status))
+        )
+        raise RedisConnectionError("Connection reset by peer")
+
+    return outage_during_job
+
+
+def test_a_hung_job_is_stopped_at_its_time_limit_and_recorded(settings, caplog):
+    events, now, slept = [], [0.0], []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+
+    # RQ would kill this horse 10 + 60 s after it started: 3 s from now.
+    job = SimpleNamespace(
+        id="j1", timeout=10, started_at=rq_now() - timedelta(seconds=67)
+    )
+    with caplog.at_level(logging.INFO, logger="app.workers.runner"):
+        code, built, _ = supervise(
+            settings,
+            [lost_job(events, job, []), stop],
+            [True, True, True],
+            sleep=sleep,
+            clock=lambda: now[0],
+        )
+    assert code == 0 and len(built) == 2
+    assert events == ["killed", "reaped", ("recorded", "j1", 4321, None)]
+    assert 2 <= slept.count(runner.HORSE_POLL_SECONDS) <= 4
+    assert any("time limit" in m for m in messages(caplog))
+
+
+@pytest.mark.parametrize("status, recorded", [(0, False), (9, True), (256, True)])
+def test_a_job_that_ends_while_unmonitored_is_recorded_only_if_it_failed(
+    settings, status, recorded
+):
+    events = []
+    job = SimpleNamespace(id="j1", timeout=3600, started_at=rq_now())
+    code, built, slept = supervise(
+        settings,
+        [lost_job(events, job, [None, None, status]), stop],
+        [True, True, True],
+    )
+    assert code == 0 and slept.count(runner.HORSE_POLL_SECONDS) == 2
+    assert events == ([("recorded", "j1", 4321, status)] if recorded else [])
+
+
+def test_the_monitored_job_is_kept_only_when_monitoring_stops_early(monkeypatch):
+    worker = FootlyticsWorker.__new__(FootlyticsWorker)  # No Redis needed.
+    job = SimpleNamespace(id="j1")
+    seen = []
+    monkeypatch.setattr(
+        Worker,
+        "monitor_work_horse",
+        lambda self, job, queue: seen.append(self.monitored_job),
+    )
+    worker.monitor_work_horse(job, None)
+    assert seen == [job] and worker.monitored_job is None
+
+    def lost(self, job, queue):
+        raise RedisConnectionError("Connection reset by peer")
+
+    monkeypatch.setattr(Worker, "monitor_work_horse", lost)
+    with pytest.raises(RedisConnectionError):
+        worker.monitor_work_horse(job, None)
+    assert worker.monitored_job is job
+
+
+def test_polling_the_work_horse_never_blocks_and_reaps_its_exit_status():
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import sys, time; time.sleep(0.5); sys.exit(3)"]
+    )
+    worker = SimpleNamespace(horse_pid=child.pid)
+    assert FootlyticsWorker.poll_horse(worker) is None  # Still running.
+    deadline = time.monotonic() + 10
+    while (status := FootlyticsWorker.poll_horse(worker)) is None:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    child.returncode = 3  # Reaped here; stop Popen from waiting for it again.
+    assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 3
+    assert FootlyticsWorker.poll_horse(worker) == 0  # Already reaped elsewhere.
 
 
 def test_burst_mode_exits_after_one_clean_loop(settings, caplog):
@@ -245,3 +389,45 @@ def test_signal_stop_request_is_recorded(settings, monkeypatch):
     monkeypatch.setattr(runner.Worker, "request_stop", lambda self, signum, frame: None)
     worker.request_stop(15, None)
     assert worker.stop_requested
+
+
+def test_a_stop_request_is_kept_when_redis_cannot_record_it(settings, monkeypatch):
+    worker = offline_worker(settings)
+
+    def unrecorded(self, signum, frame):
+        raise RedisConnectionError("Connection refused")
+
+    monkeypatch.setattr(runner.Worker, "request_stop", unrecorded)
+    worker.request_stop(15, None)  # A signal handler must not raise into a wait.
+    assert worker.stop_requested
+
+
+def test_worker_start_removes_only_temporaries_untouched_for_a_day(settings, caplog):
+    storage, old = settings.storage_dir, time.time() - 2 * 24 * 60 * 60
+
+    def make(relative, *, age=old, directory=False):
+        path = storage / relative
+        if directory:
+            path.mkdir(parents=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+        os.utime(path, (age, age))
+        return path
+
+    stale_file = make("tracks/matches/1/detections.csv.partial")
+    stale_upload = make("raw/matches/1/.temporary/tmpabc.mp4")
+    published = make("tracks/matches/1/published.csv")
+    fresh_file = make("tracks/matches/1/running.csv.partial", age=time.time())
+    stale_dir = make("analytics/matches/1/job-2.partial", directory=True)
+    make("analytics/matches/1/job-2.partial/players.csv")
+    os.utime(stale_dir, (old, old))
+    active_dir = make("analytics/matches/1/job-3.partial", directory=True)
+    make("analytics/matches/1/job-3.partial/rows.csv", age=time.time())
+    os.utime(active_dir, (old, old))  # A file inside is still being written.
+    with caplog.at_level(logging.INFO, logger="app.workers.runner"):
+        code, _, _ = supervise(settings, [stop], [])
+    assert code == 0
+    assert not any(p.exists() for p in (stale_file, stale_upload, stale_dir))
+    assert all(p.exists() for p in (published, fresh_file, active_dir))
+    assert "Removed 3 temporary outputs left by stopped processes" in messages(caplog)

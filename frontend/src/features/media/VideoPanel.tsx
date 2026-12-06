@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { DateText, ErrorMessage, Field, QueryState } from '../football/ui'
-import { jobsKey, uploadVideo, videoKey } from './api'
+import { jobsKey, uploadKey, uploadVideo, videoKey } from './api'
 import type { MatchVideo } from './types'
 
 function formatDuration(seconds: number): string {
@@ -36,6 +36,8 @@ export function VideoPanel({ matchId, query, canManage, hasActiveJob }: VideoPan
   const [replacing, setReplacing] = useState(false)
   const [success, setSuccess] = useState('')
   const upload = useMutation({
+    // Job panels on every page wait for this key (useVideoUploading).
+    mutationKey: uploadKey(matchId),
     mutationFn: ({ selected, replace }: { selected: File; replace: boolean }) => uploadVideo(matchId, selected, replace),
     onSuccess: async (video, { replace }) => {
       client.setQueryData(videoKey(matchId), video)

@@ -3,10 +3,12 @@
 import csv
 import io
 import json
+import re
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+import test_database
 import test_jobs
 import test_team_analytics_jobs as previous
 from conftest import TEST_PASSWORD, migration_config
@@ -15,6 +17,7 @@ from report_fixtures import saved_analytics
 from sqlalchemy import select, text, update
 
 from alembic import command
+from app.api import reports as reports_api
 from app.auth.tokens import create_access_token
 from app.database.session import create_session_factory
 from app.models.football import Match
@@ -644,6 +647,36 @@ def test_player_csv_nulls_stay_blank_and_missing_assignments_are_unavailable(
     assert not {"nan", "inf", "None"} & set(row.values())
 
 
+def test_report_states_where_team_labels_came_from(
+    client, saved, engine, settings, coach_headers, session
+):
+    match_id, _ = saved
+
+    def label_sources():
+        job = generate(client, match_id, coach_headers, engine)
+        pages = PdfReader(settings.storage_dir / job.artifact_relative_path).pages
+        text = " ".join(" ".join(page.extract_text() for page in pages).split())
+        found = re.search(
+            r"Label sources: manual correction: (\d+); selected team colours: "
+            r"(\d+); automatic colour grouping: (\d+)\.",
+            text,
+        )
+        assert found, text
+        return [int(value) for value in found.groups()], text
+
+    before, text = label_sources()
+    assert before[2] and "its Team A need not be" in text
+    row = session.scalar(
+        select(TrackTeamAssignment)
+        .where(TrackTeamAssignment.manual_team.is_(None))
+        .order_by(TrackTeamAssignment.track_id)
+    )
+    row.manual_team = row.automatic_team  # Provenance changes, the label does not.
+    session.commit()
+    after, _ = label_sources()
+    assert after == [before[0] + 1, before[1], before[2] - 1]
+
+
 def test_duplicate_completed_delivery_does_not_rebuild(
     client, saved, coach_headers, engine, monkeypatch
 ):
@@ -652,3 +685,36 @@ def test_duplicate_completed_delivery_does_not_rebuild(
     monkeypatch.setattr(worker, "build_report", builder)
     worker.generate_report(job.id, 0)
     builder.assert_not_called()
+
+
+def test_progress_writes_never_upgrade_a_read_transaction(
+    client, saved, coach_headers, engine, monkeypatch
+):
+    # Under contention SQLite refuses a read-to-write lock upgrade at once
+    # (SQLITE_BUSY without waiting), so each progress write must start after the
+    # preceding reads were committed. Only completion holds the match lock.
+    original = worker.transition
+    states = []
+
+    def checked(session, job_id, attempt, **values):
+        states.append((values.get("current_stage"), session.in_transaction()))
+        return original(session, job_id, attempt, **values)
+
+    monkeypatch.setattr(worker, "transition", checked)
+    job = generate(client, saved[0], coach_headers, engine)
+    assert job.status == "completed"
+    progress = [state for state in states if state[0] != "completed"]
+    assert progress and not [stage for stage, reading in progress if reading]
+
+
+def test_report_download_releases_its_read_transaction_before_streaming(
+    client, saved, coach_headers, engine, settings, monkeypatch
+):
+    generate(client, saved[0], coach_headers, engine)
+    outcome = []
+    probe = test_database.write_probe_response(
+        reports_api.FileResponse, settings.database_url, outcome
+    )
+    monkeypatch.setattr(reports_api, "FileResponse", probe)
+    response = get(client, saved[0], coach_headers, "report/file")
+    assert response.status_code == 200 and outcome == ["committed"]

@@ -69,7 +69,7 @@ def map_coordinates(processing_job_id: int, attempt: int) -> None:
                     else "Coordinate mapping failed. "
                     "Check worker logs and output storage, then retry."
                 )
-                fail(session, processing_job_id, attempt, message)
+                fail(session, processing_job_id, attempt, message, error)
                 raise
     finally:
         engine.dispose()

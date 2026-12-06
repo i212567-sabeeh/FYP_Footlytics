@@ -69,7 +69,7 @@ def analyze_players(processing_job_id: int, attempt: int) -> None:
                     else "Player analytics failed. "
                     "Check worker logs and storage, then retry."
                 )
-                fail(session, processing_job_id, attempt, message)
+                fail(session, processing_job_id, attempt, message, error)
                 raise
     finally:
         engine.dispose()

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { apiRequest } from './client'
+import { apiRequest, isQueueOutage } from './client'
 import { getAccessToken, setAccessToken } from '../features/auth/tokenStorage'
 
 afterEach(() => { setAccessToken(null); vi.unstubAllGlobals() })
@@ -41,4 +41,17 @@ it('sends multipart replacement without overriding the browser boundary', async 
   await apiRequest('matches/1/video', { method: 'PUT', body })
   expect(fetchMock).toHaveBeenCalledWith('/api/matches/1/video', expect.objectContaining({ method: 'PUT', body,
     headers: { Accept: 'application/json', Authorization: 'Bearer coach-session' } }))
+})
+
+it('shows the reason for a busy 503 but keeps other server errors generic', async () => {
+  const busy = { detail: 'The database is busy. Try again in a moment.' }
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify(busy), { status: 503, headers: { 'Retry-After': '1' } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'trace /storage/private.csv' }), { status: 503 })))
+  const first = await apiRequest('jobs').catch((error: unknown) => error)
+  expect(first).toMatchObject({ status: 503, retryAfter: 1, message: busy.detail })
+  expect(isQueueOutage(first)).toBe(false)
+  const second = await apiRequest('jobs').catch((error: unknown) => error)
+  expect(second).toMatchObject({ status: 503, retryAfter: null, message: 'The server could not complete the request. Please try again.' })
+  expect(isQueueOutage(second)).toBe(true)
 })

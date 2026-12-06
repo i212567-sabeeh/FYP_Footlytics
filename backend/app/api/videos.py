@@ -107,6 +107,9 @@ def video_file(
     )
     if not path.is_file():
         raise DomainError(404, "The stored video is no longer available.")
+    # The session closes only after the whole file is sent; do not hold its read
+    # transaction (and SQLite lock) open while a worker needs to commit.
+    session.commit()
     return FileResponse(
         path,
         media_type=video.mime_type,

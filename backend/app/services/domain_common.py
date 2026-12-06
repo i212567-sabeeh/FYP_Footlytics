@@ -8,9 +8,13 @@ from app.schemas.football import Page
 
 
 class DomainError(Exception):
-    def __init__(self, status_code: int, detail: str):
+    def __init__(
+        self, status_code: int, detail: str, *, retry_after: int | None = None
+    ):
         self.status_code = status_code
         self.detail = detail
+        # Seconds after which a refused request is worth repeating (a busy server).
+        self.retry_after = retry_after
         super().__init__(detail)
 
 

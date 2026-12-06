@@ -28,6 +28,9 @@ class ReportInputs:
     players: players.AnalyticsSource | None
     tactics: tactics.TacticsSource | None
     unavailable: dict[str, str]
+    # Track ID to "manual", "user_seeded" or "automatic"; presentation only. The
+    # snapshot keeps effective labels, so provenance alone never stales a report.
+    label_sources: dict[int, str] | None = None
 
 
 def reader_match(session: Session, user: User, match_id: int):
@@ -53,22 +56,32 @@ def _optional[T](
 
 def current_assignments(
     session: Session, match, settings: Settings
-) -> tuple[dict[int, str], dict]:
+) -> tuple[dict[int, str], dict, dict[int, str]]:
     tracks = current_result(session, match, "tracking", settings)
     version = tracking_version(tracks.version)
-    labels = {
-        row.track_id: str(row.effective_team)
-        for row in session.scalars(assignment_query(match.id, version))
+    rows = session.scalars(assignment_query(match.id, version)).all()
+    labels = {row.track_id: str(row.effective_team) for row in rows}
+    sources = {
+        row.track_id: "manual"
+        if row.manual_team is not None
+        else str(row.classification_mode)
+        for row in rows
     }
     if not labels and tracks.tracking.unique_tracks:
         raise DomainError(
             409,
             "Current team assignments are unavailable. Complete team classification.",
         )
-    return labels, {
-        "tracking_version": version,
-        "effective_sha256": tracking_version({str(k): v for k, v in labels.items()}),
-    }
+    return (
+        labels,
+        {
+            "tracking_version": version,
+            "effective_sha256": tracking_version(
+                {str(k): v for k, v in labels.items()}
+            ),
+        },
+        sources,
+    )
 
 
 def _result_version(source, field: str) -> dict | None:
@@ -140,4 +153,5 @@ def capture_inputs(
         physical,
         tactical,
         unavailable,
+        assignment_data[2] if assignment_data else None,
     )

@@ -6,6 +6,7 @@ import logging
 import math
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +16,12 @@ from app.services.domain_common import DomainError
 from app.services.storage_service import StorageService
 
 logger = logging.getLogger(__name__)
+
+# Each decode is a separate Python process reading the video. Cap how many the
+# API runs at once; a request waits briefly for a slot, then gets a 503.
+MAX_CONCURRENT_DECODES = 2
+DECODE_WAIT_SECONDS = 10.0
+DECODE_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_DECODES)
 
 
 @dataclass(frozen=True)
@@ -48,6 +55,10 @@ def extract_frame(
             "the video duration.",
         )
     path = StorageService(settings).resolve(video.relative_storage_path)
+    if not DECODE_SLOTS.acquire(timeout=DECODE_WAIT_SECONDS):
+        raise DomainError(
+            503, "Frame extraction is busy. Try again in a moment.", retry_after=1
+        )
     try:
         if not path.is_file():
             raise DomainError(404, "The stored source video is no longer available.")
@@ -88,6 +99,8 @@ def extract_frame(
             "Calibration frame extraction could not access the video decoder"
         )
         raise DomainError(503, "Frame extraction is temporarily unavailable.") from None
+    finally:
+        DECODE_SLOTS.release()
     try:
         data = json.loads(result.stdout)
         if not isinstance(data, dict):

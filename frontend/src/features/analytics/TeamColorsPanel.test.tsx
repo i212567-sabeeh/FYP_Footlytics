@@ -1,7 +1,8 @@
 ﻿// Synthetic crop/API fixtures only. Real JPEG decoding is verified by backend tests.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { uploadKey } from '../media/api'
 import { TeamColorsPanel, type ColorSelection } from './TeamColorsPanel'
 import { job } from './__fixtures__/analytics'
 
@@ -76,6 +77,20 @@ it('keeps team-color setup read-only for management', async () => {
   expect(screen.queryByLabelText('Example Track ID')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save prototypes' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Re-run classification' })).not.toBeInTheDocument()
+})
+
+it('blocks classification while a video upload is in flight', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  function Uploader() {
+    const upload = useMutation({ mutationKey: uploadKey(1), mutationFn: () => new Promise<never>(() => undefined) })
+    return <button onClick={() => upload.mutate()}>Test: start upload</button>
+  }
+  render(<QueryClientProvider client={client}><Uploader /><TeamColorsPanel matchId={1} canManage /></QueryClientProvider>)
+  const classify = await screen.findByRole('button', { name: 'Re-run classification' })
+  await waitFor(() => expect(classify).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Test: start upload' }))
+  await waitFor(() => expect(classify).toBeDisabled())
+  expect(screen.getByText('Wait for the video upload to finish.')).toBeVisible()
 })
 
 it('shows stale-input errors and prevents duplicate classification actions', async () => {

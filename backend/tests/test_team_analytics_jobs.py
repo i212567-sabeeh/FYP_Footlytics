@@ -43,8 +43,10 @@ analytics_queue = previous.queue
 
 
 class RecordingQueue(previous.RecordingQueue):
-    def enqueue_team_tactical_analytics(self, job_id, attempt, rq_job_id):
-        self.enqueue_player_analytics(job_id, attempt, rq_job_id)
+    def enqueue_team_tactical_analytics(
+        self, job_id, attempt, rq_job_id, video_seconds=None
+    ):
+        self.enqueue_player_analytics(job_id, attempt, rq_job_id, video_seconds)
 
 
 @pytest.fixture

@@ -4,12 +4,25 @@ const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, 
 
 export class ApiError extends Error {
   readonly status: number
+  /** Seconds after which repeating the request is worthwhile (Retry-After), else null. */
+  readonly retryAfter: number | null
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, retryAfter: number | null = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.retryAfter = retryAfter
   }
+}
+
+/** A 503 without Retry-After: the processing queue is down, not a briefly busy server. */
+export function isQueueOutage(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 503 && error.retryAfter === null
+}
+
+function retryAfterSeconds(response: Response): number | null {
+  const value = response.headers.get('Retry-After')?.trim()
+  return value && /^\d+$/.test(value) ? Number(value) : null
 }
 
 interface RequestOptions {
@@ -20,8 +33,11 @@ interface RequestOptions {
   accept?: string
 }
 
-function errorMessage(payload: unknown, status: number): string {
-  if (status >= 500) return 'The server could not complete the request. Please try again.'
+function errorMessage(payload: unknown, status: number, retryAfter: number | null): string {
+  // A 503 with Retry-After carries a curated "busy, try again" reason; other
+  // server errors stay generic so internal details are never shown.
+  const busy = status === 503 && retryAfter !== null
+  if (status >= 500 && !busy) return 'The server could not complete the request. Please try again.'
   if (typeof payload === 'object' && payload !== null && 'detail' in payload) {
     if (typeof payload.detail === 'string') return payload.detail
     if (Array.isArray(payload.detail)) {
@@ -63,7 +79,8 @@ async function requestResponse(path: string, options: RequestOptions): Promise<R
     }
     let payload: unknown = null
     try { payload = await response.json() } catch { /* Non-JSON errors use a safe fallback. */ }
-    throw new ApiError(response.status, errorMessage(payload, response.status))
+    const retryAfter = retryAfterSeconds(response)
+    throw new ApiError(response.status, errorMessage(payload, response.status, retryAfter), retryAfter)
   }
 
   return response

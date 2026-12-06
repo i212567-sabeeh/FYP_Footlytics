@@ -112,22 +112,43 @@ reports do not contain invented match narratives or hidden ground-truth metrics.
 SoccerNet was used for a separate real CV evaluation: 450 frames, 18 seconds, three
 different broadcast games. Detection precision/recall/F1 were 88.64%/85.45%/87.01%,
 AP50 81.40%; tracking IDF1 76.44%, MOTA 73.09%, with 58 ID switches. Automatic team
-coverage was **6.12%** and **46 of 49 identities were Unknown**. Classified-only
+coverage was **6.12%** and **46 of 49 identities were Unknown** with the frozen
+Phase 15 predictions (8.2%, 4 of 49, with current-code predictions). Classified-only
 accuracy was 100% over just three identities; it is not evidence of reliable team
-coverage. Full provenance and metrics are linked in README.
+coverage. Full provenance and metrics are linked in README. These broadcast clips
+are short and not representative of wide or panoramic footage, where results are
+weaker ([README validation summary](README.md#validation-summary)):
+
+- [SoccerTrack 2022](docs/SOCCERTRACK_2022_VALIDATION.md), five minutes of a wide
+  fixed camera with drone and GNSS references: detection recall 0.383, IDF1 0.125
+  (0.165 with YOLO11s), position median 1.06 m, distance overestimated by 30.5%
+  against GNSS and 24.7% against the drone, sprint F1 0.
+- [Production KPI validation](docs/PRODUCTION_KPI_VALIDATION.md) and
+  [experiments](docs/PRODUCTION_KPI_EXPERIMENTS.md), SoccerTrack v2: IDF1 0.050
+  over five minutes for the presented run; the selected 2560 px, stride 2, match
+  0.9 configuration reached 0.124 on held-out footage and found 0 of 6 sprints.
+- [YOLO11s against YOLO11n](docs/DETECTOR_IMPROVEMENT_EXPERIMENT.md): recall 0.383
+  → 0.560 on the same SoccerTrack 2022 window, not yet confirmed on held-out data.
+- [Unseen broadcast match](docs/SOCCERNET_NEW_MATCH_RESULTS.md): the pipeline ran,
+  but without calibration or ground truth it validates no accuracy.
+- [KPI quality report](docs/KPI_QUALITY_REPORT.md): measurement fixes, rejected
+  changes and the current-code SoccerNet scores.
 
 ## State the limitations openly
 
 - Static planar homography does not compensate for camera pan, zoom or movement.
-- No independent coordinate-accuracy benchmark was established. A calibration
+- Coordinate accuracy was measured only on fixed panoramic footage (median 1.06 m
+  from an independent drone reference on SoccerTrack 2022). A calibration
   fitting residual is not held-out metre accuracy: on the development panorama,
   unfitted pitch markings were 0.9–4.4 m off (mean 2.1 m) although the four-corner
   residual is effectively zero. Calibrate with eight or more spread markings.
 - Automatic jersey classification coverage was poor on SoccerNet; explicit manual
   correction is useful but is separate from automatic evaluation.
 - CPU processing is not real time. Occlusion/ID switches affect track continuity.
-- Evaluation covers only 18 seconds from three broadcast 11v11 games; it does not
-  establish broad 5v5, arbitrary user-footage or full-match performance.
+- The SoccerNet evaluation covers only 18 seconds from three broadcast 11v11
+  games, and the panoramic validations five-minute windows from two university
+  matches; none establishes broad 5v5, arbitrary user-footage or full-match
+  performance.
 - No ball tracking, possession, passes, shots or xG are implemented.
 - Visible-team geometry is descriptive and does not infer tactical quality.
 
@@ -153,11 +174,13 @@ source video, gaps add no occupancy, and stitching was not adopted. The hardenin
 experiment classified only 3/251 tracks with the seeded examples; with the KPI
 branch's separable-vote rule the same seeds classify 29/251 (9 blue, 20 white,
 all visually correct). The rest are mostly tracks too short for three votes. On
-SoccerNet-GSR seeded mode labelled 28 of 49 identities with 27 correct.
+SoccerNet-GSR seeded mode labelled 21 of the 41 identities that were not used as
+seeds, with 20 correct (28 of 49 with 27 correct if the 8 seed players are counted).
 
 The development five-minute results were made stale by older duplicate preparation
 jobs changing the video's update timestamp. They were preserved, not relabelled as
-current. Browser QA reused the matching pre-duplication database snapshot in an
+current. Preparation now leaves the timestamp alone when the video metadata is
+unchanged, so repeating it no longer causes this. Browser QA reused the matching pre-duplication database snapshot in an
 isolated copy; it did not restore/overwrite the live database. To regenerate a
 current five-minute dashboard, queue team classification and coordinate mapping using the current saved tracks,
 then cleaning, player analytics, team tactics and reports. Do not rerun YOLO

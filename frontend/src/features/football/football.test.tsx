@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import type { PropsWithChildren } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -6,6 +7,7 @@ import App from '../../App'
 import { AppProviders } from '../../components/AppProviders'
 import { setAccessToken } from '../auth/tokenStorage'
 import type { User } from '../auth/types'
+import { useSave } from './hooks'
 import { MatchForm } from './MatchForm'
 import type { FootballMatch } from './types'
 
@@ -199,5 +201,24 @@ describe('scoped football screens', () => {
     renderMatch()
     await waitFor(() => expect(screen.getByRole('option', { name: 'Last Club' })).toBeVisible())
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('saving football records', () => {
+  it('refreshes record, list and picker queries but leaves processing queries alone', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const records = [['football', 'matches/1'], ['football', 'matches', { offset: 0 }], ['football', 'options', 'teams', {}]]
+    const processing = [['football', 'media', 1, 'jobs', 0], ['football', 'media', 1, 'pipeline', 'player_detection', 'v1']]
+    for (const key of [...records, ...processing]) client.setQueryData(key, {})
+    const closed = vi.fn()
+    const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result } = renderHook(() => useSave(async (value: string) => value, closed), { wrapper })
+    await act(async () => { await result.current.mutateAsync('saved') })
+    expect(closed).toHaveBeenCalledTimes(1)
+    const invalidated = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated
+    expect(records.map(invalidated)).toEqual([true, true, true])
+    // Media, jobs, pipeline and analytics share the 'football' prefix; a record save must not refetch them.
+    expect(processing.map(invalidated)).toEqual([false, false])
+    client.clear()
   })
 })

@@ -27,6 +27,9 @@ def report_file(
     path = report_service.report_file(
         session, user, match_id, request.app.state.settings
     )
+    # The session closes only after the whole file is sent; do not hold its read
+    # transaction (and SQLite lock) open while a worker needs to commit.
+    session.commit()
     return FileResponse(
         path,
         media_type="application/pdf",
@@ -46,6 +49,7 @@ def _csv(
     content = report_service.export_csv(
         session, user, match_id, request.app.state.settings, family
     )
+    session.commit()  # The export is complete; release the read transaction.
     return Response(
         content=content.encode("utf-8"),
         media_type="text/csv",

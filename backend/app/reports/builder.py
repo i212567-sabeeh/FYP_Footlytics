@@ -22,12 +22,27 @@ from reportlab.platypus import (
 
 from app.reports.data import ReportData, table_selection
 from app.schemas.player_analytics import TrackHeatmapRead
-from app.services.player_analytics_service import SHORT_FRAGMENT_SECONDS
+from app.services.player_analytics_service import (
+    SHORT_FRAGMENT_SECONDS,
+    observation_coverage,
+)
 
 INK = colors.HexColor("#173449")
 ACCENT = colors.HexColor("#16786e")
 PALE = colors.HexColor("#edf4f6")
 TEAM_NAMES = {"team_a": "Team A", "team_b": "Team B", "unknown": "Unknown"}
+# Vera, bundled with ReportLab, covers little beyond Latin-1. DejaVu Sans, derived
+# from Vera, adds Latin Extended, Greek and Cyrillic; Ubuntu ships it in
+# fonts-dejavu-core. A paragraph Vera cannot draw switches to it when installed.
+UNICODE_FONTS = (
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+)
+LABEL_SOURCES = {
+    "manual": "manual correction",
+    "user_seeded": "selected team colours",
+    "automatic": "automatic colour grouping",
+}
 SECTIONS = [
     "Match information",
     "Executive summary",
@@ -134,9 +149,23 @@ def heatmap_drawing(heatmap: TrackHeatmapRead) -> Drawing:
 def build_report(data: ReportData, path: Path) -> list[str]:
     """Fixed ordering, timestamp input, embedded fonts and invariant PDF metadata."""
     fonts = Path(reportlab.__file__).parent / "fonts"
-    for name, filename in (("ReportRegular", "Vera.ttf"), ("ReportBold", "VeraBd.ttf")):
+    faces = [
+        ("ReportRegular", fonts / "Vera.ttf"),
+        ("ReportBold", fonts / "VeraBd.ttf"),
+    ]
+    unicode_font = all(font.is_file() for font in UNICODE_FONTS)
+    if unicode_font:
+        faces += zip(("ReportUnicode", "ReportUnicodeBold"), UNICODE_FONTS, strict=True)
+    for name, file in faces:
         if name not in pdfmetrics.getRegisteredFontNames():
-            pdfmetrics.registerFont(TTFont(name, str(fonts / filename)))
+            pdfmetrics.registerFont(TTFont(name, str(file)))
+    covered = set(pdfmetrics.getFont("ReportRegular").face.charToGlyph)
+    unicode_covered = (
+        set(pdfmetrics.getFont("ReportUnicode").face.charToGlyph)
+        if unicode_font
+        else set()
+    )
+    undisplayable = False
     styles = getSampleStyleSheet()
     for name in ("Normal", "BodyText", "Heading1", "Heading2", "Title"):
         styles[name].fontName = (
@@ -163,8 +192,30 @@ def build_report(data: ReportData, path: Path) -> list[str]:
     story = []
 
     def p(text: object, style: str = "BodyText") -> Paragraph:
+        nonlocal undisplayable
+        text = str(text)
+        glyphs = {ord(character) for character in text if not character.isspace()}
+        if not glyphs <= covered:
+            if glyphs <= unicode_covered:
+                style = unicode_style(style)
+            else:
+                undisplayable = True
         # Match names are plain text; never permit Paragraph HTML/image execution.
-        return Paragraph(escape(str(text)), styles[style])
+        return Paragraph(escape(text), styles[style])
+
+    def unicode_style(name: str) -> str:
+        key = f"{name}Unicode"
+        if key not in styles:
+            base = styles[name]
+            bold = base.fontName == "ReportBold"
+            styles.add(
+                ParagraphStyle(
+                    key,
+                    parent=base,
+                    fontName="ReportUnicodeBold" if bold else "ReportUnicode",
+                )
+            )
+        return key
 
     def heading(text: str) -> None:
         story.extend([Spacer(1, 10), p(text, "Heading1")])
@@ -249,6 +300,28 @@ def build_report(data: ReportData, path: Path) -> list[str]:
                     + "."
                 )
             )
+            if data.label_sources is not None:
+                sources = [data.label_sources.get(row.track_id) for row in data.players]
+                story.append(
+                    p(
+                        "Label sources: "
+                        + "; ".join(
+                            f"{name}: {sources.count(key)}"
+                            for key, name in LABEL_SOURCES.items()
+                        )
+                        + "."
+                    )
+                )
+                if "automatic" in sources:
+                    # Unseeded clusters are ordered by colour, not matched to a kit.
+                    story.append(
+                        p(
+                            "Automatic colour grouping does not know which club "
+                            f"wears which kit, so its Team A need not be "
+                            f"{meta['team_a']}. Correct the labels or select team "
+                            "colours, then regenerate, before relying on team splits."
+                        )
+                    )
     if data.teams is None:
         story.append(
             p(
@@ -278,8 +351,10 @@ def build_report(data: ReportData, path: Path) -> list[str]:
     video = cover.video_duration_seconds if cover else None
 
     def share(seconds: float) -> str:
+        # The CSV's rule: an unknown or inconsistent duration has no percentage.
         # A dash means unavailable (the table's convention; the word would wrap).
-        return number(100 * seconds / video, "%") if video else "—"
+        percent = observation_coverage(seconds, video)["observed_coverage_percent"]
+        return number(percent, "%", missing="—")
 
     story.append(PageBreak())
     heading("Data quality and coverage")
@@ -640,6 +715,14 @@ def build_report(data: ReportData, path: Path) -> list[str]:
                     for label, job_id in data.source_jobs.items()
                 )
                 + "."
+            )
+        )
+
+    if undisplayable:
+        story.append(
+            p(
+                "Some names use characters that this report's fonts cannot display; "
+                "they may appear as blank boxes."
             )
         )
 

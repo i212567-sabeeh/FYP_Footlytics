@@ -12,7 +12,8 @@ import { RESULT_STAGES, type PipelineEvidence, type ResultStage } from './model'
 export const pipelineKey = (matchId: number) => [...mediaKey(matchId), 'pipeline'] as const
 
 // Current-result endpoints validate video, input versions and artifacts on the
-// server. Paginated results need only one record to prove availability.
+// server. Paginated results need only one record to prove availability; an
+// empty team-assignment page proves none (resolvePipeline handles it).
 const RESULT_PATHS: Record<Exclude<ResultStage, 'player_detection' | 'player_tracking'>, string> = {
   team_classification: 'team-assignments?offset=0&limit=1',
   coordinate_mapping: 'coordinates/summary',

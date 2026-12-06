@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
@@ -95,7 +96,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   vi.stubGlobal('URL', class extends URL { static createObjectURL = createObjectURL; static revokeObjectURL = revokeObjectURL })
 })
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); focusManager.setFocused(undefined) })
 
 describe('calibration page', () => {
   it('opens from Match Details, loads an authenticated JPEG and releases its object URL on departure', async () => {
@@ -345,6 +346,20 @@ describe('calibration page', () => {
     expect(writes().map(([, options]) => options?.method)).toEqual(['POST', 'PUT'])
   })
 
+  it('keeps in-progress landmarks when a background refresh fails', async () => {
+    renderPage()
+    await readyFrame()
+    choosePair(0.1, 0.1, 0, 0)
+    choosePair(0.9, 0.1, 1, 0)
+    fetchMock.mockImplementation((url, options) => ['/api/matches/1', '/api/matches/1/video'].includes(String(url))
+      ? Promise.resolve(response({ detail: 'Unavailable.' }, 503)) : defaultApi(url, options))
+    // Returning to the tab refetches the match and video; both refreshes fail.
+    await act(async () => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    await waitFor(() => expect(screen.getAllByText('The server could not complete the request. Please try again.')).toHaveLength(2))
+    expect(screen.getByText(/2 complete point pairs/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Select image landmark' })).toBeEnabled()
+  })
+
   it('respects a denied Match request without fetching calibration or frames', async () => {
     fetchMock.mockImplementation((url, options) => String(url) === '/api/matches/1'
       ? Promise.resolve(response({ detail: 'Match not found' }, 404)) : defaultApi(url, options))
@@ -384,5 +399,72 @@ describe('calibration workspace guidance', () => {
     }
     fireEvent.click(quality.getByText('Homography matrix (image pixels → pitch metres)'))
     expect(quality.getAllByRole('row').map((row) => row.textContent)).toEqual(['1.000000.000000.00000', '0.000001.000000.00000', '0.000000.000001.00000'])
+  })
+})
+
+describe('landmark snapping and keyboard entry', () => {
+  /** Clicks the frame at fractions of its size and the pitch at metres of the Match pitch. */
+  function clickPair(imageX: number, imageY: number, pitchX: number, pitchY: number, length = 60, width = 36) {
+    fireEvent.click(screen.getByRole('button', { name: 'Select image landmark' }), { clientX: 20 + 480 * imageX, clientY: 40 + 270 * imageY })
+    fireEvent.click(screen.getByRole('button', { name: 'Select pitch landmark' }), { clientX: 600 + 400 * (pitchX / length), clientY: 40 + 240 * (pitchY / width) })
+  }
+  function typePoint(surface: 'Image' | 'Pitch', x: string, y: string) {
+    const unit = surface === 'Image' ? 'px' : 'm'
+    fireEvent.change(screen.getByLabelText(`${surface} x (${unit})`), { target: { value: x } })
+    fireEvent.change(screen.getByLabelText(`${surface} y (${unit})`), { target: { value: y } })
+    fireEvent.click(screen.getByRole('button', { name: `Use ${surface.toLowerCase()} point` }))
+  }
+  const savedPitchPoints = () => (JSON.parse(writes()[0]?.[1]?.body as string) as CalibrationWrite).pitch_points
+
+  it('snaps nearby pitch clicks to exact landmarks, names them and leaves distant clicks free', async () => {
+    renderPage()
+    await readyFrame()
+    clickPair(0.1, 0.1, 0.9, 1)
+    expect(screen.getByText('Pitch: x=0.00, y=0.00 m')).toBeVisible()
+    expect(screen.getByText(/snapped to top-left corner/)).toBeVisible()
+    clickPair(0.9, 0.1, 59, 0.5)
+    clickPair(0.9, 0.9, 59.2, 35.1)
+    clickPair(0.1, 0.9, 1, 35)
+    clickPair(0.5, 0.5, 15, 9)
+    expect(screen.getByText('Pitch: x=15.00, y=9.00 m')).toBeVisible()
+    expect(screen.getAllByText(/snapped to/)).toHaveLength(4)
+    fireEvent.click(screen.getByRole('button', { name: 'Save Calibration' }))
+    await screen.findByText('Calibration saved.')
+    // Exact corners let the backend recognise the playing area.
+    expect(savedPitchPoints()).toEqual([{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 36 }, { x: 0, y: 36 }, { x: 15, y: 9 }])
+  })
+
+  it('snaps to the standard 11v11 markings for 11v11 matches', async () => {
+    state.match = { ...match, match_format: '11v11', pitch_length_metres: 105, pitch_width_metres: 68 }
+    renderPage()
+    await readyFrame()
+    clickPair(0.2, 0.5, 11.6, 34.5, 105, 68)
+    expect(screen.getByText('Pitch: x=11.00, y=34.00 m')).toBeVisible()
+    expect(screen.getByText(/snapped to left penalty mark/)).toBeVisible()
+  })
+
+  it('places pairs from the keyboard with validated, exact (never snapped) values', async () => {
+    renderPage()
+    await readyFrame()
+    expect(screen.getByRole('button', { name: 'Use pitch point' })).toBeDisabled()
+    typePoint('Image', '1920', '540')
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter image x from 0 to 1919 and y from 0 to 1079 px.')
+    typePoint('Image', '960.5', '540')
+    expect(screen.getByText(/Point 1: image x=960.50, y=540.00 px/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Use image point' })).toBeDisabled()
+    typePoint('Pitch', '0.4', '37')
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter pitch x from 0 to 60 and y from 0 to 36 m.')
+    typePoint('Pitch', '0.4', '0.3')
+    expect(screen.getByText('Image: x=960.50, y=540.00 px')).toBeVisible()
+    expect(screen.getByText('Pitch: x=0.40, y=0.30 m')).toBeVisible()
+    expect(screen.queryByText(/snapped to/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    for (const [x, y, pitchX, pitchY] of [['1728', '108', '60', '0'], ['1728', '972', '60', '36'], ['192', '972', '0', '36']]) {
+      typePoint('Image', x!, y!)
+      typePoint('Pitch', pitchX!, pitchY!)
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save Calibration' }))
+    await screen.findByText('Calibration saved.')
+    expect(savedPitchPoints()).toEqual([{ x: 0.4, y: 0.3 }, { x: 60, y: 0 }, { x: 60, y: 36 }, { x: 0, y: 36 }])
   })
 })

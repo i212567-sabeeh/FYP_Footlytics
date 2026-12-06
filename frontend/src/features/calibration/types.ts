@@ -1,5 +1,6 @@
 export interface Point { x: number; y: number }
-export interface PointPair { image: Point; pitch: Point }
+/** `landmark` names the standard landmark a pitch click snapped to, if any. */
+export interface PointPair { image: Point; pitch: Point; landmark?: string }
 
 export interface CalibrationWrite {
   video_id: number

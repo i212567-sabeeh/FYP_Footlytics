@@ -14,6 +14,8 @@ from numpy.typing import ArrayLike
 from app.cv import homography
 
 PITCH_TOLERANCE_METRES = 1e-6
+# Detector boxes are clipped to the image, so a cut box stops within a pixel.
+EDGE_MARGIN_PIXELS = 1.0
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,20 @@ def bottom_center(box: Sequence[float]) -> tuple[float, float]:
         ) from None
     # Halving first avoids overflow for large, otherwise finite input values.
     return x1 / 2 + x2 / 2, y2
+
+
+def cut_at_frame_edge(
+    box: Sequence[float], frame_width: float, frame_height: float
+) -> bool:
+    """Whether a valid box stops at the bottom or a side edge of the frame.
+
+    Its bottom centre is then not the ground contact: the feet are below the
+    image, or the centre is pulled inwards. No validated correction exists, so
+    such positions are kept as measured and only counted. A cut head is harmless.
+    """
+    x1, _, x2, y2 = (float(value) for value in box)
+    margin = EDGE_MARGIN_PIXELS
+    return y2 >= frame_height - margin or x1 <= margin or x2 >= frame_width - margin
 
 
 def inside_pitch(

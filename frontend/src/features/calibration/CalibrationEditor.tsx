@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Film, Lock, Map as MapIcon, Save } from 'lucide-react'
 import { ApiError } from '../../api/client'
@@ -11,7 +11,9 @@ import { calibrationKey, loadCalibrationFrame, saveCalibration } from './api'
 import { CalibrationFrame } from './CalibrationFrame'
 import { CalibrationPointList } from './CalibrationPointList'
 import { CalibrationQuality } from './CalibrationQuality'
+import { pitchLandmarks, snapToLandmark } from './landmarks'
 import { PitchDiagram } from './PitchDiagram'
+import { PointEntry } from './PointEntry'
 import type { CalibrationWrite, PitchCalibration, Point, PointPair } from './types'
 
 function pairsFrom(calibration: PitchCalibration | null): PointPair[] {
@@ -81,6 +83,8 @@ export function CalibrationEditor({ match, video, initial }: { match: FootballMa
   const ready = frameReady && !frame.isFetching && !frame.error && !displayError && !sourceMismatch
   const editable = canEdit && !save.isPending
   const selectable = Boolean(editable && ready)
+  const landmarks = useMemo(() => pitchLandmarks(match.pitch_length_metres, match.pitch_width_metres, match.match_format),
+    [match.pitch_length_metres, match.pitch_width_metres, match.match_format])
 
   function changed() {
     setDirty(true)
@@ -99,9 +103,11 @@ export function CalibrationEditor({ match, video, initial }: { match: FootballMa
     setPending(point)
     changed()
   }
-  function selectPitch(point: Point) {
+  /** A click snaps to a nearby standard landmark; typed (exact) coordinates never do. */
+  function selectPitch(point: Point, exact = false) {
     if (!selectable || !pending) return
-    setPairs([...pairs, { image: pending, pitch: point }])
+    const snapped = exact ? { point, landmark: null } : snapToLandmark(point, landmarks)
+    setPairs([...pairs, { image: pending, pitch: snapped.point, ...(snapped.landmark ? { landmark: snapped.landmark.name } : {}) }])
     setPending(null)
     changed()
   }
@@ -154,10 +160,15 @@ export function CalibrationEditor({ match, video, initial }: { match: FootballMa
         {sourceMismatch && <p role="alert" className="mb-4 text-sm text-amber-200">Saved landmarks do not match the decoded frame. {canEdit ? 'Reset points and select new landmarks to recalibrate.' : 'Ask a Coach or Analyst to recalibrate.'}</p>}
         {frame.data && <CalibrationFrame key={selection.request} frame={frame.data} points={sourceMismatch ? [] : pairs.map((pair) => pair.image)} pending={pending}
           canSelect={selectable && !pending && pairs.length < 64} onSelect={selectImage} onReady={() => { setFrameReady(true); setDisplayError(null) }} onError={(error) => { setFrameReady(false); setDisplayError(error) }} />}
+        {canEdit && frame.data && <PointEntry surface="Image" unit="px" maxX={frame.data.width - 1} maxY={frame.data.height - 1}
+          canUse={selectable && !pending && pairs.length < 64} onUse={selectImage} />}
       </section>
       <section className="panel min-w-0" aria-labelledby="pitch-heading">
         <h2 id="pitch-heading" className="mb-4 flex items-center gap-2 text-xl font-semibold"><MapIcon aria-hidden="true" className="size-5 text-emerald-300" />Pitch coordinates</h2>
-        <PitchDiagram length={match.pitch_length_metres} width={match.pitch_width_metres} points={pairs.map((pair) => pair.pitch)} canSelect={selectable && Boolean(pending)} onSelect={selectPitch} />
+        <PitchDiagram length={match.pitch_length_metres} width={match.pitch_width_metres} points={pairs.map((pair) => pair.pitch)} canSelect={selectable && Boolean(pending)} onSelect={(point) => selectPitch(point)} />
+        {canEdit && <p className="mt-2 text-xs text-slate-400">Clicks within 1.5 m of a corner, halfway-line end, centre spot{match.match_format === '11v11' ? ' or standard 11v11 marking' : ''} snap to its exact position. Typed coordinates are used exactly.</p>}
+        {canEdit && <PointEntry surface="Pitch" unit="m" maxX={match.pitch_length_metres} maxY={match.pitch_width_metres}
+          canUse={selectable && Boolean(pending)} onUse={(point) => selectPitch(point, true)} />}
       </section>
     </div>
     <CalibrationPointList pairs={pairs} pending={pending} canEdit={editable} onReset={resetPoints} onRemove={() => {

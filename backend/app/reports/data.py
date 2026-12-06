@@ -49,6 +49,8 @@ class ReportData:
     calibration: CalibrationQualityRead | None = None
     # Usable positions on Team A/B tracks vs all usable positions (tactics input).
     assigned_positions: tuple[int, int] | None = None
+    # Track ID to "manual", "user_seeded" or "automatic" label provenance.
+    label_sources: dict[int, str] | None = None
 
 
 def longest_observed(rows: list[TrackAnalytics]) -> list[TrackAnalytics]:
@@ -139,4 +141,5 @@ def load_report_data(
         coverage,
         calibration_service.calibration_quality(calibration) if calibration else None,
         (tactics.assigned_rows, tactics.usable_rows) if tactics else None,
+        inputs.label_sources,
     )

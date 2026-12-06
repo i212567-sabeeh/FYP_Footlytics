@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { CircleCheck, CircleDashed, CircleQuestionMark, CircleSlash, CircleX, Clock3, LoaderCircle, Play, RefreshCw, RotateCw, TriangleAlert, Workflow, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router'
-import { ApiError } from '../../api/client'
+import { isQueueOutage } from '../../api/client'
 import type { FootballMatch, Page } from '../football/types'
-import { mediaKey } from '../media/api'
+import { mediaKey, UPLOAD_PENDING, useVideoUploading } from '../media/api'
 import { JobHealthNotice, WorkerStatusNotice } from '../media/JobHealthNotice'
 import { isActiveJob, JOB_LABELS, JOB_STATUS_LABELS, type JobType, type MatchVideo, type ProcessingJob } from '../media/types'
 import { usePipelineEvidence, useStageAction } from './api'
@@ -147,9 +147,10 @@ export function PipelineTracker({ match, video, jobs, preparation, canManage }: 
   const activeJob = items.find(isActiveJob)
   const next: NextAction = jobs.isSuccess ? nextAction(views, activeJob) : { kind: 'unknown' }
   const action = useStageAction(match.id)
-  const busy = Boolean(activeJob) || action.isPending
+  const uploading = useVideoUploading(match.id)
+  const busy = Boolean(activeJob) || action.isPending || uploading
   const run: Run = (request) => { if (!busy) action.mutate(request) }
-  const error = action.error instanceof ApiError && action.error.status === 503
+  const error = isQueueOutage(action.error)
     ? 'The processing queue is unavailable. Try again after the queue service is restored.' : action.error?.message
 
   return <section className="panel mt-8 min-w-0" aria-labelledby="pipeline-heading">
@@ -164,6 +165,7 @@ export function PipelineTracker({ match, video, jobs, preparation, canManage }: 
     {jobs.error && <p className="mt-4 text-sm text-slate-400">Job status could not be loaded, so stage states are unavailable.</p>}
     <WorkerStatusNotice />
     <NextStep next={next} views={views} matchId={match.id} canManage={canManage} busy={busy} run={run} />
+    {canManage && uploading && <p className="mt-3 text-sm text-slate-400">{UPLOAD_PENDING}</p>}
     {error && <p role="alert" className="mt-3 break-words text-sm text-red-300">{error}</p>}
     <div className="mt-6 grid gap-4 lg:grid-cols-2">
       {STAGE_GROUPS.map((group) => <div key={group.label} className="rounded-xl border border-line bg-canvas/40 p-4">

@@ -63,11 +63,18 @@ def _inputs(
     return inputs, user
 
 
+def _progress(session: Session, job_id: int, attempt: int, **values) -> None:
+    # Under contention SQLite refuses a read-to-write lock upgrade at once, so
+    # end the read transaction first; a progress write needs none of its reads.
+    session.commit()
+    _running(session, job_id, attempt, **values)
+
+
 def _generate(session: Session, job_id: int, attempt: int, settings: Settings) -> None:
     inputs, user = _inputs(session, job_id, attempt, settings)
     match_id, video_id = inputs.metadata["match_id"], inputs.video_id
     assert video_id is not None
-    _running(
+    _progress(
         session, job_id, attempt, current_stage="reading_analytics", progress_percent=10
     )
     data = load_report_data(
@@ -76,7 +83,7 @@ def _generate(session: Session, job_id: int, attempt: int, settings: Settings) -
         session,
         user,
         settings,
-        lambda done, total: _running(
+        lambda done, total: _progress(
             session,
             job_id,
             attempt,
@@ -85,11 +92,11 @@ def _generate(session: Session, job_id: int, attempt: int, settings: Settings) -
         ),
     )
     with ReportArtifact(settings, match_id, video_id, job_id, attempt) as artifact:
-        _running(
+        _progress(
             session, job_id, attempt, current_stage="building_pdf", progress_percent=45
         )
         sections = build_report(data, artifact.temporary)
-        _running(
+        _progress(
             session,
             job_id,
             attempt,
@@ -106,7 +113,7 @@ def _generate(session: Session, job_id: int, attempt: int, settings: Settings) -
             heatmaps=len(data.heatmaps),
             sections=sections,
         )
-        _running(
+        _progress(
             session,
             job_id,
             attempt,
@@ -181,7 +188,7 @@ def generate_report(processing_job_id: int, attempt: int) -> None:
                     else "Report generation failed. "
                     "Check worker logs and storage, then retry."
                 )
-                fail(session, processing_job_id, attempt, message)
+                fail(session, processing_job_id, attempt, message, error)
                 raise
     finally:
         engine.dispose()

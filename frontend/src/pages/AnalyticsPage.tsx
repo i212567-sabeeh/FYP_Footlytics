@@ -9,14 +9,15 @@ import { AssignmentsPanel } from '../features/analytics/AssignmentsPanel'
 import { HeatmapPanel } from '../features/analytics/HeatmapPanel'
 import { PlayersPanel, type PlayerSort } from '../features/analytics/PlayersPanel'
 import { TeamTacticsPanel } from '../features/analytics/TeamTacticsPanel'
-import { jobVersion, useAssignments, usePlayerAnalytics, useTeamAnalytics, useTrajectoryResult } from '../features/analytics/api'
+import { analyticsKey, jobVersion, useAssignments, usePlayerAnalytics, useTeamAnalytics, useTrajectoryResult } from '../features/analytics/api'
 import { availabilityOf } from '../features/analytics/results'
 import { useRecord } from '../features/football/api'
 import { useCapabilities } from '../features/football/hooks'
 import type { FootballMatch } from '../features/football/types'
 import { QueryState } from '../features/football/ui'
-import { mediaKey, useMatchJobs, useMatchVideo } from '../features/media/api'
+import { useMatchJobs, useMatchVideo } from '../features/media/api'
 import type { MatchVideo, ProcessingJob } from '../features/media/types'
+import { reportKey } from '../features/reports/api'
 import { ReportsPanel } from '../features/reports/ReportsPanel'
 
 const UPSTREAM = ['video_preparation', 'player_detection', 'player_tracking', 'coordinate_mapping', 'trajectory_cleaning'] as const
@@ -107,14 +108,18 @@ function Dashboard({ match }: { match: FootballMatch }) {
   const video = useMatchVideo(match.id)
   const jobs = useMatchJobs(match.id, 0, true)
   const currentVideo = video.data
+  // Reloads every analytics and report result. The video and jobs stay mounted, so
+  // the open tab, selected track, sort and assignment-change notice are kept.
+  const refresh = () => void Promise.all([client.resetQueries({ queryKey: analyticsKey(match.id) }), client.resetQueries({ queryKey: reportKey(match.id) })])
   return <>
-    <AnalyticsHeader match={match} video={video} onRefresh={() => void client.resetQueries({ queryKey: mediaKey(match.id) })} />
+    <AnalyticsHeader match={match} video={video} onRefresh={refresh} />
     <QueryState query={video} /><QueryState query={jobs} />
-    {video.isSuccess && !video.data && <div className="analytics-state flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    {/* A failed background refresh is reported above; the last loaded data stays usable. */}
+    {video.data === null && <div className="analytics-state flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="flex items-center gap-3"><VideoOff aria-hidden="true" className="size-5 shrink-0 text-slate-500" />Upload a valid match video and complete processing before viewing analytics.</p>
       <Link className="button-secondary shrink-0" to={`/matches/${match.id}`}>Go to match details</Link>
     </div>}
-    {currentVideo && !video.error && jobs.isSuccess && !jobs.error && <AnalyticsContent key={`${match.id}:${currentVideo.id}`} match={match} video={currentVideo} jobs={jobs.data.items.filter((job) => job.video_id === currentVideo.id)} />}
+    {currentVideo && jobs.data && <AnalyticsContent key={`${match.id}:${currentVideo.id}`} match={match} video={currentVideo} jobs={jobs.data.items.filter((job) => job.video_id === currentVideo.id)} />}
   </>
 }
 
@@ -123,6 +128,6 @@ export function AnalyticsPage() {
   const match = useRecord<FootballMatch>(`matches/${matchId}`)
   return <section className="min-w-0">
     <QueryState query={match} />
-    {match.data && !match.error && <Dashboard key={match.data.id} match={match.data} />}
+    {match.data && <Dashboard key={match.data.id} match={match.data} />}
   </section>
 }

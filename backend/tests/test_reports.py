@@ -9,6 +9,7 @@ from pypdf.errors import PdfReadError
 from report_fixtures import player, team
 from reportlab.graphics.shapes import Rect
 
+from app.reports import builder
 from app.reports.builder import build_report, duration, heatmap_drawing
 from app.reports.data import ReportData
 from app.schemas.player_analytics import HeatmapCell, TrackHeatmapRead
@@ -140,21 +141,18 @@ def test_many_tracks_are_bounded_longest_first_and_repeat_headers(
     assert all(len(page) > 100 for page in pages)
 
 
-def test_data_quality_section_and_honest_sprint_and_calibration_text(
-    tmp_path, report_data
-):
-    from app.schemas.calibration import CalibrationQualityRead
+def coverage_summary(video_duration_seconds: float = 300):
     from app.schemas.player_analytics import TrackCoverageSummary
 
-    coverage = TrackCoverageSummary(
+    return TrackCoverageSummary(
         match_id=42,
         video_id=1,
         job_id=2,
-        video_duration_seconds=300,
+        video_duration_seconds=video_duration_seconds,
         track_count=2,
         measured_track_count=1,
         total_observed_seconds=0.1,
-        mean_simultaneous_tracks=0.1 / 300,
+        mean_simultaneous_tracks=0.1 / video_duration_seconds,
         median_observed_seconds=0.05,
         p90_observed_seconds=0.1,
         longest_observed_seconds=0.1,
@@ -169,6 +167,14 @@ def test_data_quality_section_and_honest_sprint_and_calibration_text(
         sprint_method="sustained_window_mean_v1",
         warning="Track IDs are CV track fragments, not footballers.",
     )
+
+
+def test_data_quality_section_and_honest_sprint_and_calibration_text(
+    tmp_path, report_data
+):
+    from app.schemas.calibration import CalibrationQualityRead
+
+    coverage = coverage_summary()
     calibration = CalibrationQualityRead(
         fit_point_count=4,
         fit_residual_metres=0.0,
@@ -218,6 +224,68 @@ def test_data_quality_section_and_honest_sprint_and_calibration_text(
     ):
         assert expected in text, expected
     assert "Max speed (km/h)" not in text
+
+
+def test_label_sources_and_the_automatic_label_caveat_are_stated(tmp_path, report_data):
+    def text(sources):
+        path = tmp_path / "sources.pdf"
+        build_report(replace(report_data, label_sources=sources), path)
+        pages = " ".join(page.extract_text() for page in PdfReader(path).pages)
+        return " ".join(pages.split())
+
+    automatic = text({1: "manual", 2: "automatic", 99: "automatic"})
+    assert (
+        "Label sources: manual correction: 1; selected team colours: 0; "
+        "automatic colour grouping: 1." in automatic
+    )  # Track 99 is labelled but not analysed, like the counts above it.
+    assert "its Team A need not be United" in automatic
+    seeded = text({1: "user_seeded", 2: "manual"})
+    assert "selected team colours: 1" in seeded and "need not be" not in seeded
+
+
+UNICODE_NAME = "Łódź Ğalata Спартак"
+
+
+def unicode_report(tmp_path, report_data):
+    path = tmp_path / "unicode.pdf"
+    metadata = {**report_data.metadata, "team_a": UNICODE_NAME}
+    build_report(replace(report_data, metadata=metadata), path)
+    reader = PdfReader(path)
+    fonts = {
+        str(font.get_object()["/BaseFont"])
+        for page in reader.pages
+        for font in page["/Resources"]["/Font"].values()
+    }
+    return " ".join(page.extract_text() for page in reader.pages), fonts
+
+
+@pytest.mark.skipif(
+    not all(path.is_file() for path in builder.UNICODE_FONTS),
+    reason="DejaVu Sans (fonts-dejavu-core) is not installed",
+)
+def test_names_outside_the_report_font_use_a_unicode_font(tmp_path, report_data):
+    text, fonts = unicode_report(tmp_path, report_data)
+    assert UNICODE_NAME in text and any("DejaVu" in font for font in fonts)
+    assert "cannot display" not in text
+
+
+def test_without_a_unicode_font_the_report_says_names_may_not_display(
+    tmp_path, report_data, monkeypatch
+):
+    monkeypatch.setattr(builder, "UNICODE_FONTS", (tmp_path / "missing.ttf",))
+    text, fonts = unicode_report(tmp_path, report_data)
+    assert "cannot display; they may appear as blank boxes" in " ".join(text.split())
+    assert not any("DejaVu" in font for font in fonts)
+
+
+def test_share_of_video_is_unavailable_when_the_duration_is_inconsistent(
+    tmp_path, report_data
+):
+    # Track 1 was observed for 0.1 s of a reported 0.05 s video: no percentage.
+    path = tmp_path / "share.pdf"
+    build_report(replace(report_data, coverage=coverage_summary(0.05)), path)
+    text = " ".join(" ".join(p.extract_text() for p in PdfReader(path).pages).split())
+    assert "200.0%" not in text and "Share of video" in text
 
 
 @pytest.mark.parametrize("missing", ["players", "teams", "both"])

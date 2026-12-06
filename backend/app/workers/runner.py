@@ -24,9 +24,11 @@ from rq.exceptions import DequeueTimeout
 from rq.job import Job
 from rq.queue import Queue
 from rq.serializers import JSONSerializer
+from rq.utils import now as rq_now
 from rq.worker import Worker, WorkerStatus
 
 from app.core.config import Settings
+from app.services.storage_cleanup import remove_stale_temporaries
 from app.workers.queue import redis_connection, rq_queue
 
 logger = logging.getLogger(__name__)
@@ -37,6 +39,10 @@ RECONNECT_MAX_SECONDS = 30.0
 # A loop that ran this long, or processed a job, was not a crash loop.
 STABLE_RUN_SECONDS = 300.0
 MAX_UNEXPECTED_STOPS = 5
+# Waiting for a work horse that outlived its loop: poll this often, and stop it
+# when RQ's own monitor would have, this long past the job's time limit.
+HORSE_POLL_SECONDS = 1.0
+HORSE_KILL_GRACE_SECONDS = 60.0
 
 
 def worker_connection(settings: Settings) -> Redis:
@@ -70,10 +76,34 @@ class FootlyticsWorker(Worker):
 
     # Set only by a SIGINT/SIGTERM warm-shutdown request, never by a Redis error.
     stop_requested = False
+    # The job whose work horse is monitored; kept when the monitor stops early on a
+    # Redis error while that horse still runs (see _finish_running_job).
+    monitored_job: Job | None = None
+
+    def monitor_work_horse(self, job: Job, queue: Queue) -> None:
+        self.monitored_job = job
+        super().monitor_work_horse(job, queue)
+        self.monitored_job = None
+
+    def poll_horse(self) -> int | None:
+        """The work horse's wait status once it has exited (reaping it), else None."""
+        try:
+            pid, status = os.waitpid(self.horse_pid, os.WNOHANG)
+        except ChildProcessError:  # Already reaped elsewhere: nothing to report.
+            return 0
+        return status if pid else None
 
     def request_stop(self, signum, frame):
         self.stop_requested = True
-        super().request_stop(signum, frame)
+        try:
+            super().request_stop(signum, frame)
+        except RedisError as error:
+            # Only RQ's Redis record of the request is lost; it is still honoured,
+            # and a signal handler must not raise into a wait for a running job.
+            logger.warning(
+                "Stop request kept; Redis could not record it (%s)",
+                type(error).__name__,
+            )
 
     def dequeue_job_and_maintain_ttl(
         self, timeout: int | None, max_idle_time: int | None = None
@@ -188,6 +218,53 @@ def _wait_for_redis(
         delay = min(delay * 2, RECONNECT_MAX_SECONDS)
 
 
+def _kill_deadline(job: Job | None, clock: Callable[[], float]) -> float | None:
+    """When RQ's own monitor would kill the horse: 60 s past the job's time limit."""
+    timeout = getattr(job, "timeout", None)
+    started = getattr(job, "started_at", None)
+    if not isinstance(timeout, int | float) or timeout <= 0 or started is None:
+        return None  # Unknown or unlimited: wait as RQ would.
+    elapsed = (rq_now() - started).total_seconds()
+    return clock() + max(0.0, timeout + HORSE_KILL_GRACE_SECONDS - elapsed)
+
+
+def _finish_running_job(
+    worker: FootlyticsWorker,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """Let a job outlive the loop that lost track of it, then reap its work horse.
+
+    RQ's horse monitor raises on a Redis error while the forked horse keeps running.
+    The job records its own outcome in the database and keeps its own RQ time limit,
+    so wait for it rather than discard its progress; a new loop must not start a
+    second CV job beside it, and the finished horse must not remain a zombie. As
+    RQ's monitor would, stop a horse that is still running 60 s past its time limit
+    (stuck where the limit cannot interrupt it), and record a horse that was killed
+    or exited abnormally, since its job could not record that itself.
+    """
+    pid, job = worker.horse_pid, worker.monitored_job
+    logger.warning(
+        "A job was still running when the worker loop stopped; waiting for it to "
+        "finish before restarting (work horse pid %s)",
+        pid,
+    )
+    deadline = _kill_deadline(job, clock)
+    while (status := worker.poll_horse()) is None:
+        if deadline is not None and clock() >= deadline:
+            logger.error(
+                "Work horse %s is still running past its job's time limit; stopping it",
+                pid,
+            )
+            worker.kill_horse()
+            worker.wait_for_horse()
+            break
+        sleep(HORSE_POLL_SECONDS)
+    if status != 0 and job is not None:  # Killed here (None) or ended abnormally.
+        worker.handle_work_horse_killed(job, pid, status, None)
+    logger.info("Work horse %s finished; restarting the worker loop", pid)
+
+
 def run_worker(
     settings: Settings,
     *,
@@ -206,6 +283,14 @@ def run_worker(
         os.getpid(),
         " (burst mode)" if burst else "",
     )
+    try:
+        removed = remove_stale_temporaries(settings.storage_dir)
+        if removed:
+            logger.info(
+                "Removed %d temporary outputs left by stopped processes", removed
+            )
+    except Exception:  # Housekeeping must never keep the worker from starting.
+        logger.exception("Could not check storage for stale temporary outputs")
     unexpected = 0
     try:
         while True:
@@ -232,7 +317,9 @@ def run_worker(
                 failed = True
             finally:
                 worker.connection.close()
-            if not failed and worker.stop_requested:
+            if worker.horse_pid:
+                _finish_running_job(worker, sleep, clock)
+            if worker.stop_requested:  # Also when requested during a failed loop.
                 logger.info("Worker exiting permanently: stop requested")
                 return 0
             if not failed and burst:

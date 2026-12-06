@@ -59,6 +59,27 @@ class VideoFrames:
     def __exit__(self, *_exc) -> None:
         self.capture.release()
 
+    def frame(self, number: int) -> Image:
+        """Decode forward to one frame, numbered in decode order like iteration.
+
+        Sampling sorted frame numbers this way neither reopens the file nor seeks,
+        whose landing frame some codecs report inexactly; skipped frames are only
+        grabbed, without colour conversion.
+        """
+        if number < self.decoded_frames:
+            raise DetectionError("Video frames must be requested in increasing order.")
+        while self.decoded_frames < number:
+            if not self.capture.grab():
+                raise DetectionError("The video ended before a requested frame.")
+            self.decoded_frames += 1
+        readable, image = self.capture.read()
+        if not readable:
+            raise DetectionError("The video ended before a requested frame.")
+        if image is None or not image.size:
+            raise DetectionError("A video frame could not be decoded.")
+        self.decoded_frames += 1
+        return image
+
     def __iter__(self) -> Iterator[VideoFrame]:
         previous_timestamp = -1.0
         while True:

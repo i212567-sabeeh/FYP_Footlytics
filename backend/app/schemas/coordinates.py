@@ -16,6 +16,8 @@ class CoordinateSummary(ReadModel):
     unique_tracks: int = Field(ge=0)
     first_frame: int | None = Field(ge=0)
     last_frame: int | None = Field(ge=0)
+    # None in summaries saved before these positions were counted.
+    edge_cut_rows: int | None = Field(default=None, ge=0)
     tracking_job_id: int = Field(gt=0)
     tracking_attempt: int = Field(ge=0)
     calibration_id: int = Field(gt=0)
@@ -36,6 +38,7 @@ class CoordinateSummary(ReadModel):
             or self.valid_mapped_rows
             != self.inside_pitch_rows + self.outside_pitch_rows
             or self.unique_tracks > self.valid_mapped_rows
+            or (self.edge_cut_rows or 0) > self.valid_mapped_rows
             or self.pitch_length_metres < self.pitch_width_metres
         ):
             raise ValueError("Inconsistent coordinate summary")

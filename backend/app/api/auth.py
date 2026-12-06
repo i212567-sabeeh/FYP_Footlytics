@@ -1,5 +1,8 @@
+import time
+
 from fastapi import APIRouter, Request
 
+from app.auth.attempt_limits import client_address, too_many_attempts
 from app.auth.dependencies import CurrentUser, unauthorized
 from app.auth.tokens import create_access_token
 from app.database.dependencies import DatabaseSession
@@ -10,11 +13,25 @@ from app.services.signup_service import submit_signup
 from app.services.user_service import authenticate_user
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+# Every sign-up receipt takes at least this long. New and duplicate emails get
+# the same receipt and both hash the password; only a new one also commits.
+SIGNUP_RESPONSE_SECONDS = 0.5
 
 
 @router.post("/signup", response_model=SignupReceipt, status_code=202)
-def signup(data: SignupCreate, session: DatabaseSession) -> SignupReceipt:
+def signup(
+    data: SignupCreate, request: Request, session: DatabaseSession
+) -> SignupReceipt:
+    started = time.monotonic()
+    settings, limiter = request.app.state.settings, request.app.state.signup_limiter
+    key, window = client_address(request), settings.signup_rate_window_seconds
+    wait = limiter.acquire(key, settings.signup_rate_limit, window)
+    if wait is not None:
+        raise too_many_attempts(
+            "Too many sign-up requests from this address. Try again later.", wait
+        )
     submit_signup(session, data)
+    time.sleep(max(0.0, SIGNUP_RESPONSE_SECONDS - (time.monotonic() - started)))
     return SignupReceipt()
 
 
@@ -22,9 +39,21 @@ def signup(data: SignupCreate, session: DatabaseSession) -> SignupReceipt:
 def login(
     data: LoginRequest, request: Request, session: DatabaseSession
 ) -> TokenResponse:
+    settings, limiter = request.app.state.settings, request.app.state.login_limiter
+    # Per address and email: behind the dev proxy every client shares 127.0.0.1.
+    key = f"{client_address(request)} {data.email}"
+    window = settings.login_failure_window_seconds
+    # Counted before the slow password check, so parallel guesses cannot all pass
+    # the limit together; a successful sign-in clears the count.
+    wait = limiter.acquire(key, settings.login_failure_limit, window)
+    if wait is not None:
+        raise too_many_attempts(
+            "Too many failed sign-in attempts. Try again later.", wait
+        )
     user = authenticate_user(session, data.email, data.password.get_secret_value())
     if user is None:
         raise unauthorized()
+    limiter.clear(key)
     return TokenResponse(
         access_token=create_access_token(user.id, request.app.state.settings)
     )

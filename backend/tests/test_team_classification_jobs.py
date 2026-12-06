@@ -25,8 +25,8 @@ from app.database.session import create_session_factory
 from app.models.calibration import PitchCalibration
 from app.models.media import MatchVideo, ProcessingJob
 from app.models.team_assignment import TrackTeamAssignment
+from app.services import frame_service
 from app.services.domain_common import DomainError
-from app.services.frame_service import CalibrationFrame
 from app.services.tracking_artifacts import COLUMNS
 from app.workers import team_classification as worker
 from app.workers.queue import RQJobQueue, get_job_queue
@@ -96,8 +96,10 @@ def test_invalid_track_identifier_is_rejected(client, tracks, coach_headers, tra
 
 
 class RecordingQueue(test_tracking_jobs.RecordingQueue):
-    def enqueue_team_classification(self, job_id, attempt, rq_job_id):
-        self.enqueue_player_tracking(job_id, attempt, rq_job_id)
+    def enqueue_team_classification(
+        self, job_id, attempt, rq_job_id, video_seconds=None
+    ):
+        self.enqueue_player_tracking(job_id, attempt, rq_job_id, video_seconds)
 
 
 @pytest.fixture
@@ -125,15 +127,23 @@ def jersey_image():
 
 @pytest.fixture
 def frames(monkeypatch):
-    def extract(video, timestamp, settings, *, frame_number):
-        success, encoded = cv2.imencode(".jpg", jersey_image())
-        assert success
-        return CalibrationFrame(
-            video.id, frame_number, frame_number / 10, 64, 48, encoded.tobytes()
-        )
+    """Serve the synthetic jersey image for every frame the worker samples."""
+    mock = Mock(side_effect=lambda *, frame_number: jersey_image())
 
-    mock = Mock(side_effect=extract)
-    monkeypatch.setattr(worker, "extract_frame", mock)
+    class JerseyFrames:
+        def __init__(self, path):
+            self.path = path
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return None
+
+        def frame(self, number):
+            return mock(frame_number=number)
+
+    monkeypatch.setattr(worker, "VideoFrames", JerseyFrames)
     return mock
 
 
@@ -205,6 +215,37 @@ def test_worker_persists_track_assignments_and_real_progress_only_after_success(
     assert str(settings.storage_dir) not in str(data) + str(public_job)
     worker.classify_teams(job["id"], 0)  # Duplicate delivery must do nothing.
     assert frames.call_count == 3
+
+
+def test_worker_decodes_sampled_frames_in_process_in_detection_order(
+    client, tracks, coach_headers, queue, engine, monkeypatch
+):
+    # The real synthetic video (uniform levels 10, 40, 80, 160) is decoded here.
+    monkeypatch.setattr(
+        frame_service.subprocess,
+        "run",
+        Mock(side_effect=AssertionError("A frame decoder subprocess was started")),
+    )
+    levels = {}
+    actual = worker.classify_tracking
+
+    def record(*args, load_frame, **kwargs):
+        def load(number):
+            image = load_frame(number)
+            levels[number] = float(image.mean())
+            return image
+
+        return actual(*args, load_frame=load, **kwargs)
+
+    monkeypatch.setattr(worker, "classify_tracking", record)
+    job = enqueue(client, tracks.match_id, coach_headers)
+    worker.classify_teams(job["id"], 0)
+    stored = test_jobs.persisted_job(engine, job["id"])
+    assert stored.status in {"completed", "completed_with_warnings"}
+    assert list(levels) == [0, 1, 3]
+    assert [levels[number] for number in (0, 1, 3)] == pytest.approx(
+        [10, 40, 160], abs=3
+    )
 
 
 @pytest.mark.parametrize("manual", ["team_a", "team_b", "unknown"])

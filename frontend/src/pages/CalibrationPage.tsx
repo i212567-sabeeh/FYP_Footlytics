@@ -53,9 +53,10 @@ function CalibrationContent({ match }: { match: FootballMatch }) {
     <div className="mt-6">
       <QueryState query={video} />
       {video.data === null && <p className="panel text-slate-400">Upload a match video before calibrating the pitch.</p>}
-      {video.data && !video.error && <>
+      {/* A failed background refresh is reported, but in-progress landmarks stay mounted. */}
+      {video.data && <>
         <QueryState query={calibration} />
-        {calibration.isSuccess && <CalibrationEditor key={`${video.data.id}:${match.pitch_length_metres}:${match.pitch_width_metres}`} match={match} video={video.data} initial={current} />}
+        {calibration.data !== undefined && <CalibrationEditor key={`${video.data.id}:${match.pitch_length_metres}:${match.pitch_width_metres}`} match={match} video={video.data} initial={current} />}
       </>}
     </div>
   </>
@@ -66,6 +67,6 @@ export function CalibrationPage() {
   const match = useRecord<FootballMatch>(`matches/${matchId}`)
   return <section className="min-w-0">
     <QueryState query={match} />
-    {match.data && !match.error && <CalibrationContent key={match.data.id} match={match.data} />}
+    {match.data && <CalibrationContent key={match.data.id} match={match.data} />}
   </section>
 }

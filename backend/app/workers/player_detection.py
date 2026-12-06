@@ -69,7 +69,7 @@ def detect_players(processing_job_id: int, attempt: int) -> None:
                     else "Player detection failed. Check worker logs and output "
                     "storage, then retry."
                 )
-                fail(session, processing_job_id, attempt, message)
+                fail(session, processing_job_id, attempt, message, error)
                 # RQ records this failure and keeps the worker available for later jobs.
                 raise
     finally:
@@ -201,12 +201,19 @@ def _detect(session: Session, job_id: int, attempt: int, settings: Settings) -> 
         _inputs(session, job_id)
         if not path.is_file() or path.stat().st_size != expected_size:
             raise DetectionError("The stored source video changed during detection.")
+        average = summary["average_detections_per_processed_frame"]
         warnings = [
             text
             for text in (
                 roi_reason,
                 "Nominal-FPS timestamps were used for some sampled frames."
                 if run.timestamp_fallback_frames
+                else None,
+                f"Few players were detected: {average:.1f} per sampled frame at "
+                f"YOLO_IMAGE_SIZE {settings.yolo_image_size}. Wide or panoramic "
+                "footage needs a larger inference size (for example 2560); see "
+                "the README."
+                if average < settings.detection_low_count_warning
                 else None,
             )
             if text

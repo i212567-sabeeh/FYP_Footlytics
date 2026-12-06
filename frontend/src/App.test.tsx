@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -83,6 +83,18 @@ describe('login and protected routes', () => {
     expect(await screen.findByRole('button', { name: 'Sign In' })).toBeVisible()
     expect(getAccessToken()).toBeNull()
     expect(sessionStorage.getItem('footlytics.access-token')).toBeNull()
+  })
+
+  it('returns to the requested page and filters after sign-in', async () => {
+    mockApi(coach)
+    renderApp('/matches?club_id=5')
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'coach@example.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Test-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+    expect(await screen.findByRole('heading', { name: 'Matches' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeVisible()
+    // The list request starts in an effect after the first render: wait for it.
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => /^\/api\/matches\?.*club_id=5/.test(String(url)))).toBe(true))
   })
 
   it.each([

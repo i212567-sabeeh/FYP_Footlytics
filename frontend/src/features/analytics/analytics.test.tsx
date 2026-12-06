@@ -1,6 +1,7 @@
-﻿import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+﻿import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { focusManager, QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack/react-query'
 import { MemoryRouter, useNavigate } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
 import { AppProviders } from '../../components/AppProviders'
 import { setAccessToken } from '../auth/tokenStorage'
@@ -10,7 +11,8 @@ import * as fixture from './__fixtures__/analytics'
 import { peakBasis, speedBasis, sprintText } from './format'
 import { HeatmapView } from './HeatmapPanel'
 import { centroidSegments, seriesPoints } from './series'
-import type { TeamAssignment, TrackTeam } from './types'
+import { TeamTacticsPanel } from './TeamTacticsPanel'
+import type { TeamAnalytics, TeamAssignment, TrackTeam } from './types'
 
 const fetchMock = vi.fn<typeof fetch>()
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
@@ -78,6 +80,9 @@ const requests = (pattern: RegExp) => fetchMock.mock.calls.filter(([url]) => pat
 function expectMetric(region: ReturnType<typeof within>, label: string, value: string) {
   expect(region.getByText(label).nextElementSibling).toHaveTextContent(value)
 }
+// The dashboard is a lazy route chunk. Its first (cold) import took 1–2.7 s here,
+// mostly under parallel load, which no test should spend inside a find timeout.
+beforeAll(async () => { await import('../../pages/AnalyticsPage') })
 beforeEach(() => {
   state = { role: 'coach', matchStatus: 200, missingPlayers: false, missingTactics: false, missingTrajectories: false,
     assignments: structuredClone(fixture.assignments), jobs: [fixture.job, { ...fixture.job, id: 12, job_type: 'team_tactical_analytics' }], stale: false }
@@ -90,7 +95,9 @@ beforeEach(() => {
     return new DOMRect(0, 0, 640, this.classList.contains('recharts-legend-wrapper') ? 20 : 280)
   })
 })
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); focusManager.setFocused(undefined) })
+/** A return to the browser tab: TanStack Query refetches stale focus-enabled queries. */
+const returnToTab = () => act(async () => { focusManager.setFocused(false); focusManager.setFocused(true) })
 
 describe('analytics routing and authorization', () => {
   it('requires authentication without fetching any match analytics', async () => {
@@ -133,11 +140,14 @@ describe('analytics routing and authorization', () => {
     expect(screen.getByRole('tab', { name: 'Team Assignments' })).toHaveFocus()
   })
   it('clears analytics on session expiry', async () => {
+    const clear = vi.spyOn(QueryClient.prototype, 'clear')
     fetchMock.mockImplementation((input, options) => String(input).includes('/player-analytics')
       ? Promise.resolve(json({ detail: 'Expired session.' }, 401)) : defaultApi(input, options))
     renderPage()
     expect(await screen.findByRole('heading', { name: 'Sign in to FOOTLYTICS' })).toBeVisible()
-    expect(screen.queryByRole('heading', { name: 'Match Analytics' })).not.toBeInTheDocument()
+    // The dashboard (headed by the match title) is gone and the cached results were discarded.
+    expect(screen.queryByRole('heading', { name: fixture.match.title })).not.toBeInTheDocument()
+    expect(clear).toHaveBeenCalled()
   })
 })
 
@@ -331,6 +341,13 @@ describe('descriptive team tactics', () => {
     expect(screen.queryByRole('region', { name: 'Width over time' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next window' })).toBeDisabled()
   })
+  it('keeps the tactics result on screen while the same version refetches', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const refetching = { data: fixture.tactics, error: null, status: 'success', isSuccess: true, isPending: false, isFetching: true } as unknown as UseQueryResult<TeamAnalytics>
+    render(<QueryClientProvider client={client}><TeamTacticsPanel matchId={1} version="fixture" query={refetching} assignmentsChanged={false} /></QueryClientProvider>)
+    expect(await screen.findByText('View chart values')).toBeInTheDocument()
+    client.clear()
+  })
 })
 
 describe('manual team assignment review', () => {
@@ -430,6 +447,8 @@ describe('availability and queued analytics', () => {
     expect(screen.getByRole('button', { name: 'Generate Team Tactical Analytics' })).toBeDisabled()
   })
   it('polls real progress and refreshes physical results once a job completes', async () => {
+    // Fake timers drive the 2 s job poll; shouldAdvanceTime keeps Testing Library's own waits running.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     state.jobs = [{ ...fixture.job, id: 13, status: 'running', current_stage: 'reading_trajectories', progress_percent: 42 }]
     renderPage()
     const progress = await screen.findByRole('progressbar', { name: 'Track analytics progress' })
@@ -437,11 +456,26 @@ describe('availability and queued analytics', () => {
     expect(screen.getByText('Stage: reading trajectories')).toBeVisible()
     await waitFor(() => expect(requests(/\/player-analytics\?/)).toHaveLength(1))
     state.jobs = [{ ...state.jobs[0]!, status: 'completed', progress_percent: 100, current_stage: 'completed' }]
-    await waitFor(() => expect(requests(/\/player-analytics\?/)).toHaveLength(2), { timeout: 4000 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    await waitFor(() => expect(requests(/\/player-analytics\?/)).toHaveLength(2))
     expect(screen.queryByRole('progressbar', { name: 'Track analytics progress' })).not.toBeInTheDocument()
     const terminalRequests = requests(/\/jobs\?/).length
-    await new Promise((resolve) => setTimeout(resolve, 2200))
+    await act(async () => { await vi.advanceTimersByTimeAsync(2200) })
     expect(requests(/\/jobs\?/)).toHaveLength(terminalRequests)
+  })
+  it('blocks analytics and report starts while a video upload is in flight', async () => {
+    fetchMock.mockImplementation((input, options) => options?.method === 'PUT' ? new Promise<Response>(() => undefined) : defaultApi(input, options))
+    renderPage('/matches/1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace Video' }))
+    fireEvent.change(screen.getByLabelText('Replacement video file'), { target: { files: [new File(['fixture'], 'new.mp4', { type: 'video/mp4' })] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Upload replacement' }))
+    await screen.findByRole('button', { name: 'Uploading…' })
+    fireEvent.click(screen.getByRole('link', { name: 'View Analytics' }))
+    await waitFor(() => expectMetric(panel('Analysis overview'), 'Analyzed tracks', '2'))
+    expect(screen.getAllByText('Wait for the video upload to finish.')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Generate Track Analytics' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Generate Team Tactical Analytics' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Generate PDF Report' })).toBeDisabled()
   })
   it('does not submit duplicate analytics jobs while the first request is pending', async () => {
     let finish!: (response: Response) => void
@@ -474,6 +508,17 @@ describe('availability and queued analytics', () => {
     expect(screen.queryByText(/private.csv/)).not.toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   })
+  it('reports a busy database as busy, not as a queue outage', async () => {
+    const busy = new Response(JSON.stringify({ detail: 'The database is busy. Try again in a moment.' }),
+      { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '1' } })
+    fetchMock.mockImplementation((input, options) => options?.method === 'POST' ? Promise.resolve(busy) : defaultApi(input, options))
+    renderPage()
+    const button = await screen.findByRole('button', { name: 'Generate Track Analytics' })
+    await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The database is busy. Try again in a moment.')
+    expect(alert).not.toHaveTextContent('queue')
+  })
   it('removes displayed stale metrics on refresh', async () => {
     renderPage(); await openTab('Tracks')
     await screen.findByRole('button', { name: 'View Track 3' })
@@ -483,6 +528,20 @@ describe('availability and queued analytics', () => {
     await openTab('Tracks')
     expect(await screen.findByText('Track analytics need to be regenerated.')).toBeVisible()
     expect(screen.queryByText('123.5 m')).not.toBeInTheDocument()
+  })
+  it('refreshes only analytics and report results, keeping the open tab and selected track', async () => {
+    renderPage(); await openTab('Tracks')
+    fireEvent.click(await screen.findByRole('button', { name: 'View Track 3' }))
+    await screen.findByRole('region', { name: 'Track 3 details' })
+    const players = requests(/\/player-analytics\?/).length, sources = requests(/\/matches\/1\/(video|jobs)(\?|$)/).length
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh analytics' }))
+    // Reset queries refetch synchronously: analytics reload, the video and jobs do not.
+    expect(requests(/\/player-analytics\?/).length).toBeGreaterThan(players)
+    expect(requests(/\/matches\/1\/(video|jobs)(\?|$)/)).toHaveLength(sources)
+    // Let the reset render (TanStack notifies on a zero-delay timer), then check nothing was unmounted.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(screen.getByRole('tab', { name: 'Tracks' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('region', { name: 'Track 3 details' })).toBeVisible()
   })
 })
 
@@ -539,6 +598,31 @@ describe('analytics workspace', () => {
     fireEvent.keyDown(last, { key: 'ArrowRight' })
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveFocus()
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Tracks', 'Team Tactics', 'Heatmap', 'Team Assignments'])
+  })
+  it('keeps the dashboard mounted and reports a failed background refresh inline', async () => {
+    renderPage(); await openTab('Tracks')
+    fireEvent.click(await screen.findByRole('button', { name: 'View Track 3' }))
+    await screen.findByRole('button', { name: 'View Track 3 heatmap' })
+    fetchMock.mockImplementation((input, options) => /^\/api\/matches\/1(\/video|\/jobs)?$/.test(new URL(String(input), 'http://localhost').pathname)
+      ? Promise.resolve(json({ detail: 'Unavailable.' }, 503)) : defaultApi(input, options))
+    await returnToTab()
+    // Match, video and job refreshes each fail; their last data stays on screen.
+    await waitFor(() => expect(screen.getAllByText('The server could not complete the request. Please try again.')).toHaveLength(3))
+    expect(screen.getByRole('tab', { name: 'Tracks' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('region', { name: 'Track 3 details' })).toBeVisible()
+  })
+  it('keeps a loaded result version without refetching or remounting when the browser tab regains focus', async () => {
+    renderPage(); await openTab('Team Tactics')
+    const values = (await screen.findByText('View chart values')).closest('details')!
+    values.open = true
+    const results = /\/(player-analytics|team-analytics|team-assignments|trajectories|report)/
+    const before = requests(results).length, jobs = requests(/\/jobs\?/).length
+    await returnToTab()
+    // Match, video and jobs still refresh; an unchanged result version is neither reloaded nor hidden.
+    await waitFor(() => expect(requests(/\/jobs\?/).length).toBeGreaterThan(jobs))
+    expect(requests(results)).toHaveLength(before)
+    expect(screen.getByText('View chart values').closest('details')).toBe(values)
+    expect(values.open).toBe(true)
   })
   it('shows genuine job warnings, retries and the current output state', async () => {
     state.jobs = [{ ...fixture.job, status: 'completed_with_warnings', warning_message: 'Short fragments were excluded.', retry_count: 2 }]

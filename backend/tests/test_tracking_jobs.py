@@ -39,8 +39,8 @@ calibrated = test_detection_jobs.calibrated
 
 
 class RecordingQueue(test_detection_jobs.RecordingQueue):
-    def enqueue_player_tracking(self, job_id, attempt, rq_job_id):
-        self.enqueue_player_detection(job_id, attempt, rq_job_id)
+    def enqueue_player_tracking(self, job_id, attempt, rq_job_id, video_seconds=None):
+        self.enqueue_player_detection(job_id, attempt, rq_job_id, video_seconds)
 
 
 @pytest.fixture

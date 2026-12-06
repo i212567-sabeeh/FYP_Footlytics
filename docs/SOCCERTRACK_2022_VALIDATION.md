@@ -215,7 +215,7 @@ This is the floor that FOOTLYTICS positions cannot beat.
 
 - **Detection and tracking.**
   - IoU 0.5, one-to-one (the Phase 15 rule), on all 4,500 processed frames.
-  - AP50 uses every stored box from 0.10 confidence.
+  - AP50 (all-points, IoU 0.5) uses only the reported boxes, at confidence 0.25 or above: 54,898 of the 78,271 stored predictions. The 23,373 ByteTrack-only candidates between 0.10 and 0.25 are excluded (`detection_metrics.json`). An earlier version of this line said every stored box from 0.10; the committed AP50 was always computed on reported boxes.
 - **Box-height bins** (processing pixels):
   - small < 12 px, medium 12–24 px, large ≥ 24 px;
   - ground-truth height p5 / median / p95 is 8.8 / 15.4 / 33.5 px.

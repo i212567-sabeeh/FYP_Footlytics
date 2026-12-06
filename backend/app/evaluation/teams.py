@@ -1,6 +1,7 @@
 """Automatic classification, aligned by spatial evidence rather than team labels."""
 
 from collections import Counter
+from collections.abc import Collection, Mapping
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -39,7 +40,9 @@ def spatial_identity_mapping(clip: ClipData, threshold: float) -> dict[str, str]
     }
 
 
-def summarize(matrix: dict[str, dict[str, int]], associated: int) -> dict:
+def summarize(
+    matrix: dict[str, dict[str, int]], associated: int, excluded: int = 0
+) -> dict:
     total = sum(sum(row.values()) for row in matrix.values())
     correct = sum(matrix[team][team] for team in CLASSES)
     unknown = sum(row["unknown"] for row in matrix.values())
@@ -58,6 +61,7 @@ def summarize(matrix: dict[str, dict[str, int]], associated: int) -> dict:
         "available": True,
         "eligible_tracks": total,
         "associated_tracks": associated,
+        "excluded_identities": excluded,
         "accuracy": ratio(correct, total),
         "accuracy_among_classified": ratio(correct, total - unknown),
         "unknown_predictions": unknown,
@@ -69,9 +73,19 @@ def summarize(matrix: dict[str, dict[str, int]], associated: int) -> dict:
     }
 
 
-def evaluate_teams(clips: list[ClipData], threshold: float = 0.5) -> dict:
+def evaluate_teams(
+    clips: list[ClipData],
+    threshold: float = 0.5,
+    excluded: Mapping[str, Collection[str]] | None = None,
+) -> dict:
+    """Score each team-labelled GT identity once.
+
+    excluded maps a clip id to GT identities left out of scoring, such as the
+    seed players whose crops built user-seeded prototypes: they would match
+    their own prototype. They still take part in the spatial association.
+    """
     matrix = {a: dict.fromkeys(PREDICTED, 0) for a in CLASSES}
-    associated = eligible = 0
+    associated = eligible = skipped = 0
     for clip in clips:
         if (
             clip.automatic_teams is None
@@ -85,7 +99,11 @@ def evaluate_teams(clips: list[ClipData], threshold: float = 0.5) -> dict:
             if r.track_id and not r.ignored and r.team in CLASSES
         }
         mapping = spatial_identity_mapping(clip, threshold)
+        left_out = (excluded or {}).get(clip.clip.clip_id, ())
         for identity, gt_team in labels.items():
+            if identity in left_out:
+                skipped += 1
+                continue
             eligible += 1
             pred_id = mapping.get(identity)
             associated += int(pred_id is not None)
@@ -97,4 +115,4 @@ def evaluate_teams(clips: list[ClipData], threshold: float = 0.5) -> dict:
             "Team-labelled GT tracks, automatic labels and an explicit "
             "clip color mapping are required"
         )
-    return summarize(matrix, associated)
+    return summarize(matrix, associated, skipped)

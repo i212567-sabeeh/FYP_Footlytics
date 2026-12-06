@@ -181,7 +181,8 @@ export function TeamTacticsPanel({ matchId, version, query, assignmentsChanged }
       <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Descriptive geometry of visible, assigned tracks. These values do not measure tactical quality or infer attacking direction.</p>
       <ResultState query={query} name="Team tactical analytics" assignmentsChanged={assignmentsChanged} />
     </div>
-    {query.data && !query.error && !query.isFetching && <>
+    {/* A refetch of the same version keeps the result, its series window and metric on screen. */}
+    {query.data && !query.error && <>
       <DataBasis data={query.data} />
       <TeamComparison teams={query.data.teams} />
       <div className="grid min-w-0 gap-5 lg:grid-cols-2">{query.data.teams.map((team) => <TeamSummary key={team.team} team={team} minimum={query.data.summary.min_players_per_team} />)}</div>

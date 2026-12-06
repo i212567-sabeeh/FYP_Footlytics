@@ -8,7 +8,7 @@ import { AppProviders } from '../../components/AppProviders'
 import { getAccessToken, setAccessToken } from '../auth/tokenStorage'
 import type { Role, User } from '../auth/types'
 import type { FootballMatch } from '../football/types'
-import { useMatchJobs } from './api'
+import { useMatchJobs, usePreparation } from './api'
 import type { MatchVideo, ProcessingJob } from './types'
 
 // Synthetic records and file bytes are confined to UI tests. Backend tests decode real fixtures.
@@ -234,6 +234,50 @@ describe('processing jobs', () => {
     expect(result.current.data?.items[0]?.status).toBe('completed')
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     expect(fetchMock).toHaveBeenCalledTimes(3)
+    unmount()
+    client.clear()
+  })
+
+  const finishedJob: ProcessingJob = { ...job, status: 'completed', progress_percent: 100, finished_at: date }
+  it.each<[string, () => { data: unknown; error: Error | null }, unknown, unknown]>([
+    ['jobs', () => useMatchJobs(1, 0, true), page([job]), page([finishedJob])],
+    ['preparation', () => usePreparation(1, 2, true), job, finishedJob],
+  ])('keeps polling %s after a failed refresh while the last known job is active', async (_name, hook, active, finished) => {
+    vi.useFakeTimers()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    fetchMock.mockResolvedValueOnce(response(active)).mockResolvedValueOnce(response({ detail: 'Temporary failure.' }, 503))
+      .mockImplementation(async () => response(finished))
+    const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result, unmount } = renderHook(hook, { wrapper })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(result.current.data).toEqual(active)
+    // Reading error here subscribes this hook result to error changes (TanStack tracks the properties a render reads).
+    expect(result.current.error).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    // The failure is reported while the last known (active) data stays available.
+    expect(result.current.error?.message).toBe('The server could not complete the request. Please try again.')
+    expect(result.current.data).toEqual(active)
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    expect(result.current.data).toEqual(finished)
+    expect(result.current.error).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    unmount()
+    client.clear()
+  })
+
+  it('stops polling after a rejected refresh', async () => {
+    vi.useFakeTimers()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    fetchMock.mockResolvedValueOnce(response(page([job]))).mockImplementation(async () => response({ detail: 'Match not found.' }, 404))
+    const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result, unmount } = renderHook(() => useMatchJobs(1, 0, true), { wrapper })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(result.current.error).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    expect(result.current.error?.message).toBe('Match not found.')
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     unmount()
     client.clear()
   })

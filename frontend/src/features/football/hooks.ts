@@ -11,7 +11,11 @@ export function useCapabilities() {
 export function useSave<T>(mutationFn: (value: T) => Promise<unknown>, onSuccess?: () => void) {
   const client = useQueryClient()
   return useMutation({ mutationFn, onSuccess: async () => {
-    await client.invalidateQueries({ queryKey: ['football'] })
+    // Saved names and links appear across football records, lists and pickers, so
+    // all of those refresh. Media, jobs, pipeline and analytics also sit under
+    // 'football' (mediaKey) but a record save never changes them: skip them, so the
+    // form closes without waiting for every processing check to reload.
+    await client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'football' && queryKey[1] !== 'media' })
     onSuccess?.()
   } })
 }

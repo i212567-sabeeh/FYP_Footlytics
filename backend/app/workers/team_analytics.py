@@ -71,7 +71,7 @@ def analyze_teams(processing_job_id: int, attempt: int) -> None:
                     else "Team tactical analytics failed. "
                     "Check worker logs and storage, then retry."
                 )
-                fail(session, processing_job_id, attempt, message)
+                fail(session, processing_job_id, attempt, message, error)
                 raise
     finally:
         engine.dispose()

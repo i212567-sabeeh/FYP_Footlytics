@@ -1,6 +1,7 @@
 """Job lifecycle with synthetic clips and an injectable queue; no Redis needed."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -11,6 +12,8 @@ import test_football
 from conftest import migration_config
 from redis.exceptions import ConnectionError as RedisConnectionError
 from rq.serializers import JSONSerializer
+from rq.timeouts import JobTimeoutException
+from rq.utils import now as rq_now
 from sqlalchemy import inspect, text, update
 from sqlalchemy.exc import IntegrityError
 from test_football import role_account
@@ -226,6 +229,78 @@ def test_completed_without_warnings_and_duplicate_delivery_are_safe(
     assert result["status"] == "completed" and result["warning_message"] is None
 
 
+def stored_video(engine, video_id):
+    with create_session_factory(engine)() as session:
+        return session.get(MatchVideo, video_id)
+
+
+def test_unchanged_metadata_keeps_the_video_version(
+    client, source_video, coach_headers, queue, engine, settings
+):
+    # Tracking-based result versions include video.updated_at, so preparing a
+    # processed video must not touch the row when re-inspection finds the same
+    # metadata; otherwise every downstream result turns stale for nothing.
+    video, path = source_video
+    with create_session_factory(engine)() as session:
+        session.execute(
+            update(MatchVideo)
+            .where(MatchVideo.id == video.id)
+            .values(**asdict(inspect_video(path, settings)))
+        )
+        session.commit()
+    before = stored_video(engine, video.id).updated_at
+    job = create_job(client, source_video, coach_headers)
+    video_preparation.prepare_video(job["id"], 0)
+    assert persisted_job(engine, job["id"]).status == "completed_with_warnings"
+    assert stored_video(engine, video.id).updated_at == before
+
+
+def test_changed_metadata_is_saved_and_bumps_the_video_version(
+    client, source_video, coach_headers, queue, engine, monkeypatch
+):
+    video, _ = source_video
+    before = stored_video(engine, video.id).updated_at
+
+    def inspected(path, settings):
+        return replace(inspect_video(path, settings), fps=12.5)
+
+    monkeypatch.setattr(video_preparation, "inspect_video", inspected)
+    job = create_job(client, source_video, coach_headers)
+    video_preparation.prepare_video(job["id"], 0)
+    saved = stored_video(engine, video.id)
+    assert saved.fps == pytest.approx(12.5) and saved.updated_at > before
+    assert persisted_job(engine, job["id"]).status == "completed_with_warnings"
+
+
+def test_attempt_abandoned_before_completion_writes_no_metadata(
+    client, source_video, coach_headers, queue, engine, monkeypatch
+):
+    video, _ = source_video
+    original = video_preparation._transition
+
+    def abandon_first(session, job_id, attempt, **values):
+        # Another request marks the attempt abandoned just before completion.
+        if values.get("current_stage") == "completed":
+            session.execute(
+                update(ProcessingJob)
+                .where(ProcessingJob.id == job_id)
+                .values(status=JobStatus.CANCELLED, current_stage="abandoned")
+            )
+            session.commit()
+        return original(session, job_id, attempt, **values)
+
+    monkeypatch.setattr(video_preparation, "_transition", abandon_first)
+    monkeypatch.setattr(
+        video_preparation,
+        "inspect_video",
+        lambda path, settings: replace(inspect_video(path, settings), fps=12.5),
+    )
+    job = create_job(client, source_video, coach_headers)
+    video_preparation.prepare_video(job["id"], 0)
+    assert stored_video(engine, video.id).fps == pytest.approx(10)
+    assert persisted_job(engine, job["id"]).status == "cancelled"
+
+
 def test_worker_error_is_persisted_without_internal_details(
     client, source_video, coach_headers, queue, monkeypatch
 ):
@@ -351,6 +426,43 @@ def test_rq_failure_callback_marks_active_attempt_only(
     assert persisted_job(engine, job["id"]).status == "queued"
 
 
+def test_rq_failure_hooks_report_a_time_limit_stop(
+    client, source_video, coach_headers, queue, engine
+):
+    job = create_job(client, source_video, coach_headers)
+    rq_job = SimpleNamespace(
+        kwargs={"processing_job_id": job["id"], "attempt": 0}, timeout=60
+    )
+    stop = JobTimeoutException("Task exceeded maximum timeout value (60 seconds)")
+    video_preparation.record_rq_failure(rq_job, None, type(stop), stop, None)
+    stored = persisted_job(engine, job["id"])
+    assert stored.status == "failed" and "time limit" in stored.error_message
+    client.post(f"/api/jobs/{job['id']}/retry", headers=coach_headers)
+    killed = SimpleNamespace(
+        kwargs={"processing_job_id": job["id"], "attempt": 1},
+        timeout=60,
+        started_at=rq_now() - timedelta(seconds=125),  # RQ kills at limit + 60 s.
+    )
+    video_preparation.record_workhorse_failure(killed, None, None, None)
+    stored = persisted_job(engine, job["id"])
+    assert stored.status == "failed" and "time limit" in stored.error_message
+
+
+def test_a_horse_lost_within_its_time_limit_keeps_the_generic_message(
+    client, source_video, coach_headers, queue, engine
+):
+    job = create_job(client, source_video, coach_headers)
+    rq_job = SimpleNamespace(
+        kwargs={"processing_job_id": job["id"], "attempt": 0},
+        timeout=60,
+        started_at=rq_now() - timedelta(seconds=5),
+    )
+    video_preparation.record_workhorse_failure(rq_job, 4321, 9, None)
+    stored = persisted_job(engine, job["id"])
+    assert stored.status == "failed" and "time limit" not in stored.error_message
+    assert "stopped before completion" in stored.error_message
+
+
 @pytest.mark.parametrize("role", ["analyst", "club_management", "player"])
 def test_job_permissions_by_role(
     client, domain, source_video, admin_headers, queue, role
@@ -417,6 +529,10 @@ def test_foreign_club_jobs_and_anonymous_are_inaccessible(
             client.request(method, f"/api/{path}", headers=headers).status_code == 404
         )
         assert client.request(method, f"/api/{path}").status_code == 401
+    missing = client.get("/api/jobs/999999", headers=headers)
+    foreign = client.get(f"/api/jobs/{job['id']}", headers=headers)
+    assert foreign.status_code == missing.status_code == 404
+    assert foreign.json() == missing.json()  # Job IDs reveal nothing across clubs.
 
 
 def test_rq_serialization_and_unavailable_boundary(settings, monkeypatch):

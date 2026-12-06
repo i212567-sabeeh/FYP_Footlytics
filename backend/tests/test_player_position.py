@@ -12,9 +12,11 @@ from app.cv.coordinate_pipeline import CoordinateMappingError, map_tracking
 from app.cv.player_position import (
     PITCH_TOLERANCE_METRES,
     bottom_center,
+    cut_at_frame_edge,
     inside_pitch,
     map_ground_points,
 )
+from app.schemas.coordinates import CoordinateSummary
 
 
 def test_bottom_center_uses_foot_contact_not_torso():
@@ -223,3 +225,56 @@ def test_metadata_corruption_fails_but_invalid_box_is_counted(tmp_path, fault):
     else:
         with pytest.raises(CoordinateMappingError):
             map_tracking(path, detection, tracking, 1, np.eye(3), 30, 20, **options)
+
+
+@pytest.mark.parametrize(
+    "box, cut",
+    [
+        ((10, 20, 30, 80), False),
+        ((10, 20, 30, 200), True),  # Feet below the bottom edge.
+        ((10, 20, 30, 199.5), True),  # Detector boxes stop within a pixel.
+        ((0, 20, 30, 80), True),  # Left edge: the centre is biased inwards.
+        ((130, 20, 160, 80), True),
+        ((10, 0, 30, 80), False),  # A cut head leaves the foot point alone.
+    ],
+)
+def test_boxes_cut_at_the_bottom_or_a_side_edge_are_recognised(box, cut):
+    assert cut_at_frame_edge(box, 160, 200) is cut
+
+
+def test_mapping_counts_positions_from_boxes_cut_at_the_frame_edge(tmp_path):
+    rows = [
+        (0, 0, 3, 10, 20, 30, 80, 0.9),
+        (0, 0, 7, 40, 120, 60, 200, 0.8),  # Bottom edge of the 160x200 frame.
+        (1, 0.1, 3, 0, 20, 20, 80, 0.9),  # Left edge.
+        (1, 0.1, 7, 5, 0, 5, 10, 0.8),  # Zero width: skipped, never counted.
+    ]
+    path, detection, tracking = pipeline_fixture(tmp_path, rows, 2)
+    options = dict(write_position=Mock(), progress=Mock())
+    run = map_tracking(path, detection, tracking, 1, np.eye(3), 300, 200, **options)
+    assert (run.valid_mapped_rows, run.skipped_invalid_boxes) == (3, 1)
+    assert run.edge_cut_rows == 2
+
+
+def test_coordinate_summaries_saved_before_the_edge_count_still_load():
+    summary = dict(
+        total_rows=3,
+        valid_mapped_rows=3,
+        skipped_invalid_boxes=0,
+        inside_pitch_rows=3,
+        outside_pitch_rows=0,
+        unique_tracks=1,
+        first_frame=0,
+        last_frame=2,
+        tracking_job_id=1,
+        tracking_attempt=0,
+        calibration_id=1,
+        calibration_updated_at="2026-01-01T00:00:00Z",
+        pitch_length_metres=105,
+        pitch_width_metres=68,
+        bounds_tolerance_metres=1e-6,
+    )
+    assert CoordinateSummary.model_validate(summary).edge_cut_rows is None
+    assert CoordinateSummary(**summary, edge_cut_rows=3).edge_cut_rows == 3
+    with pytest.raises(ValueError, match="Inconsistent"):
+        CoordinateSummary(**summary, edge_cut_rows=4)

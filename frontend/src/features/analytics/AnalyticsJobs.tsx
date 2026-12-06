@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Activity, ArrowRight, Lock, Network, Play, RotateCw, TriangleAlert, Workflow, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { StatusBadge } from '../../components/StatusBadge'
-import { ApiError, apiRequest } from '../../api/client'
-import { jobsKey } from '../media/api'
+import { apiRequest, isQueueOutage } from '../../api/client'
+import { jobsKey, UPLOAD_PENDING, useVideoUploading } from '../media/api'
 import { JobHealthNotice } from '../media/JobHealthNotice'
 import { isActiveJob, JOB_LABELS, JOB_STATUS_LABELS, type ProcessingJob } from '../media/types'
 import type { Availability } from './results'
@@ -18,12 +18,13 @@ export function AnalyticsJobs({ matchId, jobs, canManage, trajectoriesReady, ass
 }) {
   const client = useQueryClient()
   const active = jobs.some(isActiveJob)
+  const uploading = useVideoUploading(matchId)
   const action = useMutation({
     mutationFn: ({ type, retryId }: { type: AnalyticsJob; retryId?: number }) => apiRequest<ProcessingJob>(retryId !== undefined
       ? `jobs/${retryId}/retry` : `matches/${matchId}/jobs/${type.replaceAll('_', '-')}`, { method: 'POST' }),
     onSettled: () => client.invalidateQueries({ queryKey: jobsKey(matchId) }),
   })
-  const error = action.error instanceof ApiError && action.error.status === 503
+  const error = isQueueOutage(action.error)
     ? 'The processing queue is unavailable. Restore the queue and retry the failed job.' : action.error?.message
   return <section className="panel" aria-labelledby="analytics-processing-heading">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -36,6 +37,7 @@ export function AnalyticsJobs({ matchId, jobs, canManage, trajectoriesReady, ass
     {!trajectoriesReady && <Note icon={TriangleAlert} tone="amber">Current trajectory cleaning must be completed first. Complete the prerequisite processing before generating analytics.</Note>}
     {trajectoriesReady && !assignmentsReady && <Note icon={TriangleAlert} tone="amber">Current team assignments are required before team tactical analytics. Complete team classification first.</Note>}
     {!canManage && <Note icon={Lock}>Read-only analytics. Generating results requires an editable match and an Admin, Coach or Analyst role.</Note>}
+    {canManage && uploading && <Note icon={TriangleAlert} tone="amber">{UPLOAD_PENDING}</Note>}
     {error && <p className="mt-3 break-words text-sm text-red-300" role="alert">{error}</p>}
     {jobs.filter((job) => isActiveJob(job) && !JOBS.some(([type]) => type === job.job_type)).map((job) => <div key={job.id} className="mt-4">
       <p className="text-sm text-sky-200" role="status">
@@ -43,7 +45,7 @@ export function AnalyticsJobs({ matchId, jobs, canManage, trajectoriesReady, ass
       <JobHealthNotice job={job} matchId={matchId} canManage={canManage} /></div>)}
     <div className="mt-5 grid gap-4 md:grid-cols-2">{JOBS.map(([type, Icon]) => {
       const latest = jobs.find((job) => job.job_type === type)
-      const disabled = active || action.isPending || !trajectoriesReady || (type === 'team_tactical_analytics' && !assignmentsReady)
+      const disabled = active || action.isPending || uploading || !trajectoriesReady || (type === 'team_tactical_analytics' && !assignmentsReady)
       return <article key={type} className="flex min-w-0 flex-col rounded-xl border border-line bg-canvas/40 p-5" aria-label={`${JOB_LABELS[type]} processing`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 font-semibold"><Icon aria-hidden="true" className="size-4 text-emerald-300" />{JOB_LABELS[type]}</h3>

@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiRequest } from '../../api/client'
 import { ErrorMessage, Field } from '../football/ui'
-import { jobsKey, useMatchJobs } from '../media/api'
+import { jobsKey, UPLOAD_PENDING, useMatchJobs, useVideoUploading } from '../media/api'
 import { isActiveJob, type ProcessingJob } from '../media/types'
 import { metric } from './format'
 import { ResultState } from './ResultState'
@@ -35,6 +35,7 @@ function ColorEditor({ matchId, data, canManage }: { matchId: number; data: Colo
   const [crop, setCrop] = useState<Preview | null>(null)
   const jobs = useMatchJobs(matchId, 0, true)
   const active = jobs.data?.items.some(isActiveJob) ?? false
+  const uploading = useVideoUploading(matchId)
   const preview = useMutation({ mutationFn: () => apiRequest<Preview>(`matches/${matchId}/team-colors/preview?track_id=${Number(track)}&frame_number=${Number(frame)}&tracking_version=${data.tracking_version}`), onSuccess: setCrop })
   const save = useMutation({ mutationFn: () => apiRequest<Colors>(`matches/${matchId}/team-colors`, { method: 'PUT', body: { tracking_version: data.tracking_version, samples } }),
     onSuccess: (result) => { client.setQueryData(key(matchId), result) } })
@@ -79,9 +80,10 @@ function ColorEditor({ matchId, data, canManage }: { matchId: number; data: Colo
     </div>)}</div>
     {canManage && <div className="mt-5 flex flex-wrap gap-3">
       <button className="button-primary" disabled={!hasBoth || pending || active} onClick={() => save.mutate()}>{save.isPending ? 'Saving colors…' : 'Save prototypes'}</button>
-      <button className="button-secondary" disabled={pending || active || !jobs.isSuccess} onClick={() => classify.mutate()}>{active || classify.isPending ? 'Classification / processing in progress…' : 'Re-run classification'}</button>
+      <button className="button-secondary" disabled={pending || active || uploading || !jobs.isSuccess} onClick={() => classify.mutate()}>{active || classify.isPending ? 'Classification / processing in progress…' : 'Re-run classification'}</button>
       {data.current && <button className="button-secondary" disabled={pending || active} onClick={() => clear.mutate()}>Use automatic clustering</button>}
     </div>}
+    {canManage && uploading && <p className="mt-3 text-sm text-slate-400">{UPLOAD_PENDING}</p>}
     <ErrorMessage error={save.error ?? clear.error ?? classify.error} />
     {classify.isSuccess && <p role="status" className="mt-3 text-sm text-emerald-300">Classification queued. Follow progress in Processing; updated assignments appear after completion.</p>}
   </>

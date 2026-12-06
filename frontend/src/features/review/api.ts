@@ -12,6 +12,8 @@ export function useReviewSummary(matchId: number, kind: ReviewKind, videoId: num
     enabled: enabled && videoId !== undefined,
     retry: false,
     gcTime: 0,
+    // A versioned summary never changes: focus must not reload it (Refresh review still does).
+    staleTime: Infinity, refetchOnWindowFocus: false,
   })
 }
 

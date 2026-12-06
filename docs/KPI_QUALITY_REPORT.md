@@ -23,7 +23,7 @@ Evidence is labelled by kind and never mixed:
 | Maximum speed | Noise-dominated | Fastest single 0.04 s interval | Fastest ≥ 0.2 s window; UI/PDF state the basis | Per-track median 8.08 m/s; 36 tracks ≥ 10 m/s | 4.43 m/s; 0 tracks ≥ 10 m/s (5 Hz: 4.33, 1) | [Synthetic] jog peak 5.24 → 3.91 (true 3.5) | A 0.2 s average, not an instantaneous peak |
 | Sprints, time above threshold | Noise both creates and breaks threshold runs | Per-frame speeds | Same windowed speeds | 5.2% of time ≥ 7 m/s | 0.61% (5 Hz: 1.15%) | [Math] ≥ 1 s of qualifying windows; [Synthetic] sprint 1/1, short burst 0/0 | No real sprint ground truth; fragmented tracks can split sprints |
 | Detection precision/recall (evaluation) | Precision 76.7% reported for current code | Evaluator scored ByteTrack-only low-score candidates (0.10–0.25) as detections | `evaluation/detection.py` scores reported boxes (≥ `YOLO_CONFIDENCE`) | P 76.7%, R 90.2% | P 88.6%, R 85.4% (identical to Phase 15) | [Math] new test; Phase 15 rescoring unchanged | — |
-| Team labels (user-seeded) | 3 of 49 identities classified | A crop counted only if quality × separation × margin × closeness ≥ 0.6; typical clear crops scored ≈ 0.46 | Separable per-crop votes (`cv/team_colors.py`) | 6.1% coverage, 3/3 correct | 57.1% coverage, 27/28 correct (96.4%) | [GT] SoccerNet-GSR; [Math] 5 new tests; [Qualitative] 29/29 crops on the 60 s clip | 1 of 4 referees received a team; short tracks stay Unknown |
+| Team labels (user-seeded) | 3 of 49 identities classified | A crop counted only if quality × separation × margin × closeness ≥ 0.6; typical clear crops scored ≈ 0.46 | Separable per-crop votes (`cv/team_colors.py`) | 6.1% coverage, 3/3 correct | 51.2% coverage, 20/21 correct (95.2%), seed players excluded (57.1%, 27/28 with them) | [GT] SoccerNet-GSR; [Math] 5 new tests; [Qualitative] 29/29 crops on the 60 s clip | 1 of 4 referees received a team; short tracks stay Unknown |
 | Team centroid path (UI) | Could join snapshots across frames with no observation | Frames without usable rows produce no series row | Path breaks when the frame step exceeds the series cadence | Line across the gap | Separate runs | Frontend test | — |
 | Unmeasured distance/sprints (UI, PDF) | Showed "0.0 m" and "0" | API/CSV contract stores 0 with zero active time | Shown as "Unavailable"/"—" when no window was measured | 0.0 m | Unavailable | Frontend and PDF tests | API/CSV keep numeric 0 with `active_duration_seconds` 0 |
 
@@ -99,21 +99,24 @@ remains the default**; `YOLO_IMAGE_SIZE=960` is a measured option for
 
 SoccerNet-GSR, 49 human team-labelled identities; seeded mode uses the first
 frame's labelled outfield crops (up to three per team that pass the production
-crop checks), as a user would in Set Team Colors.
+crop checks), as a user would in Set Team Colors. The seed players whose crops
+built the prototypes (8 of the 49) would match their own prototype, so seeded
+rows score the other 41 identities; the totals first reported, which included
+the seeds, are in brackets. The previous-rule row was not rerun.
 
 | Mode and rule | Classified | Correct among classified | Referees given a team |
 | --- | ---: | ---: | ---: |
 | Automatic (unchanged) | 4/49 (8.2%) | 4/4 | 0/4 |
-| User-seeded, previous rule | 3/49 (6.1%) | 3/3 | 0/4 |
-| **User-seeded, separable votes (adopted)** | **28/49 (57.1%)** | **27/28 (96.4%)** | **1/4** |
-| User-seeded votes, sampling every 5 frames (not default) | 32/49 (65.3%) | 31/32 (96.9%) | 1/4 |
+| User-seeded, previous rule (seeds included) | 3/49 (6.1%) | 3/3 | 0/4 |
+| **User-seeded, separable votes (adopted)** | **21/41 (51.2%)** [28/49] | **20/21 (95.2%)** [27/28] | **1/4** |
+| User-seeded votes, sampling every 5 frames (not default) | 25/41 (61.0%) [32/49] | 24/25 (96.0%) [31/32] | 1/4 |
 | Automatic k-means + votes (offline prototype, rejected) | 26/49 (53.1%) | 18/26 (69.2%) | 1/4 |
 | Automatic, sampling every 5 frames (rejected) | 3/49 | 1/3 | 0/4 |
 
 Vote parameters were fixed before scoring (ratio 0.5, 25 Lab units, 50% crop
 coherence, 3 votes, no opposing vote). Sensitivity: ratio 0.4–0.6, coherence
 0.4–0.6 and distance 20–25 all gave 63–65% coverage and 94–97% accuracy among
-classified (at 5-frame sampling). Automatic voting was rejected because 2-means
+classified (at 5-frame sampling, seed players included). Automatic voting was rejected because 2-means
 split SNGS-039 by sunlight and shadow rather than by kit (8 confident errors);
 sampling every 5 frames is not the default because it harmed automatic mode.
 
@@ -122,6 +125,19 @@ ground truth): 3 → 29 of 251 tracks classified at full cadence (9 blue, 20
 white), and every one of the 29 crops visually matches its kit; referees in
 black and the red goalkeeper stayed Unknown. Coverage is limited by short tracks
 (median 0.96 s; 168 under 2 s), which cannot provide three votes.
+
+Seed crops and track crops come from different decodes. **Set Team Colors**
+measures a selected crop on a frame the API decodes after a seek and re-encodes
+as JPEG (quality 90); the team worker decodes frames forward and measures raw
+pixels. On the same clip and the six blue/white seeds, every seek landed on the
+same pixels as forward decoding, and the JPEG round trip moved each seed's
+colour by 0.45–2.50 Lab units (quality by −0.03 to +0.09). The fitted prototypes
+moved by 1.77 (blue) and 1.08 (white), against 62.25 between the two kits.
+Classifying the 787 tracks of the stored stride-5 tracking with the
+JPEG-measured prototypes instead of raw ones changed one assignment (Unknown →
+blue). Removing the difference would need a lossless mode in the isolated frame
+decoder, so it is documented instead; kits closer in colour leave less margin.
+Output: `storage/evaluation/kpi-quality/seed-jpeg-vs-raw/`.
 
 ## 6. Tracking continuity [GT, Integration]
 
@@ -159,6 +175,19 @@ distances and team geometry from this clip are therefore metre-level
 approximations; a near-zero four-point residual is not accuracy. Recommended
 mitigation: calibrate with eight or more markings spread across the pitch so the
 RANSAC residual becomes informative.
+
+**Edge-cut foot points.** A box that stops at the bottom or a side edge of the
+frame (within 1 px, `cut_at_frame_edge`) has no visible ground contact, so its
+mapped position is biased. Measured with that rule on saved tracked rows: 0 of
+54,845 (SoccerTrack 2022, 2560 × 394), 0 of 43,095 and 0 of 34,423 (production
+KPI development and held-out runs, 4096 × 734), but 689 of 19,714 (3.49%; bottom
+edge 2.50%, side 1.05%) on the AC Milan–Lazio broadcast pilot (1920 × 1080).
+With no ground truth for those players, no correction was adopted: positions are
+kept as measured and counted as `edge_cut_rows` in the coordinate summary.
+Evidence (git-ignored): the tracked rows under `storage/evaluation/`
+`soccertrack-2022/selected-2560-s2`, `production-kpi/experiments/2560-s2-match09`,
+`production-kpi/experiments/heldout-final-2560-s2-match09` and
+`soccernet-match/pilot-2560-s2-match09`.
 
 ## 8. Distance, speed and sprint correctness
 

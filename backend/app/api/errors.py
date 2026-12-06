@@ -1,6 +1,9 @@
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 
 from app.services.domain_common import DomainError
 from app.services.user_service import (
@@ -9,11 +12,43 @@ from app.services.user_service import (
     UserNotFoundError,
 )
 
+logger = logging.getLogger(__name__)
+
+
+def is_database_locked(error: OperationalError) -> bool:
+    message = str(error.orig).lower()
+    return "database is locked" in message or "database is busy" in message
+
 
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+        headers = (
+            {"Retry-After": str(exc.retry_after)}
+            if exc.retry_after is not None
+            else None
+        )
+        return JSONResponse(
+            status_code=exc.status_code, content={"detail": exc.detail}, headers=headers
+        )
+
+    @app.exception_handler(OperationalError)
+    async def database_error(request: Request, exc: OperationalError) -> JSONResponse:
+        # SQLite can refuse a lock while a worker commits; the request is safe
+        # to repeat. Other database failures stay generic and are only logged.
+        if is_database_locked(exc):
+            logger.warning("Database busy for %s %s", request.method, request.url.path)
+            return JSONResponse(
+                status_code=503,
+                headers={"Retry-After": "1"},
+                content={"detail": "The database is busy. Try again in a moment."},
+            )
+        logger.error(
+            "Database error for %s %s", request.method, request.url.path, exc_info=exc
+        )
+        return JSONResponse(
+            status_code=500, content={"detail": "Internal server error"}
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(

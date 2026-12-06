@@ -19,7 +19,8 @@ export function CalibrationPointList({ pairs, pending, canEdit, onRemove, onRese
         <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-emerald-400/15 text-xs font-semibold tabular-nums text-emerald-200">{index + 1}</span>
         <div className="min-w-0 tabular-nums"><span className="sr-only">{`Point ${index + 1}`}</span>
           <p className="text-slate-200">Image: x={pair.image.x.toFixed(2)}, y={pair.image.y.toFixed(2)} px</p>
-          <p className="text-slate-400">Pitch: x={pair.pitch.x.toFixed(2)}, y={pair.pitch.y.toFixed(2)} m</p>
+          <p className="text-slate-400">Pitch: x={pair.pitch.x.toFixed(2)}, y={pair.pitch.y.toFixed(2)} m
+            {pair.landmark && <span className="text-emerald-300">{` · snapped to ${pair.landmark}`}</span>}</p>
         </div>
       </li>)}
     </ol>}

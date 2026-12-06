@@ -2,6 +2,7 @@
 
 from collections import Counter
 
+import cv2
 import pytest
 import test_team_classification_jobs as existing
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from app.database.session import create_session_factory
 from app.models.media import ProcessingJob
 from app.models.team_colors import TeamColorSet
 from app.services import team_color_service as service
+from app.services.frame_service import CalibrationFrame
 from app.workers import team_classification as worker
 
 for_fixture = existing
@@ -27,7 +29,15 @@ frames = existing.frames
 
 @pytest.fixture(autouse=True)
 def same_frames(frames, queue, monkeypatch):
-    monkeypatch.setattr(service, "extract_frame", frames)
+    # The API keeps its isolated JPEG decoder; serve it the worker's jersey image.
+    def extract(video, timestamp, settings, *, frame_number):
+        success, encoded = cv2.imencode(".jpg", frames(frame_number=frame_number))
+        assert success
+        return CalibrationFrame(
+            video.id, frame_number, frame_number / 10, 64, 48, encoded.tobytes()
+        )
+
+    monkeypatch.setattr(service, "extract_frame", extract)
 
 
 def endpoint(tracks):

@@ -1,5 +1,6 @@
 """Synthetic accounts in disposable databases; no email or CV processing."""
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -8,6 +9,7 @@ from conftest import TEST_PASSWORD, migration_config
 from sqlalchemy import func, inspect, select, text
 
 from alembic import command
+from app.api import auth as auth_api
 from app.auth.passwords import verify_password
 from app.auth.tokens import create_access_token
 from app.database.session import create_session_factory
@@ -572,3 +574,14 @@ def test_requested_role_migration_preserves_legacy_requests_and_restricts_admin(
     )
     assert approved.status_code == 201
     assert approved.json()["roles"] == ["analyst"]
+
+
+def test_new_and_duplicate_sign_ups_take_the_same_minimum_time(client, monkeypatch):
+    # Only a new email pays for a database commit; the receipt hides that too.
+    monkeypatch.setattr(auth_api, "SIGNUP_RESPONSE_SECONDS", 0.3)
+    durations = []
+    for _ in range(2):  # A new request, then a duplicate of it.
+        started = time.monotonic()
+        assert client.post("/api/auth/signup", json=PAYLOAD).status_code == 202
+        durations.append(time.monotonic() - started)
+    assert min(durations) >= 0.3

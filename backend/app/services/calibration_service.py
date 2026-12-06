@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.auth.club_access import ensure_club_access
 from app.core.config import Settings
 from app.cv.homography import (
+    RANSAC_THRESHOLD_METRES,
     compute_homography,
     compute_reprojection_error,
     leave_one_out_errors,
@@ -187,8 +188,14 @@ def save_calibration(
         error = compute_reprojection_error(image, pitch, matrix)
     except ValueError as exc:
         raise DomainError(422, str(exc)) from None
+    # Four pairs fit exactly, so only round-off may move a landmark. With more
+    # pairs, a RANSAC inlier on a line may project up to the inlier threshold past
+    # it; anything further out disagrees with the fit, so it is still rejected.
+    projection_tolerance = (
+        PITCH_TOLERANCE_METRES if len(image) == 4 else RANSAC_THRESHOLD_METRES
+    )
     _check_bounds(
-        projected, *dimensions, PITCH_TOLERANCE_METRES, "Transformed calibration points"
+        projected, *dimensions, projection_tolerance, "Transformed calibration points"
     )
 
     # Share the Phase 4 lock with video replacement; recheck after slow decoding.

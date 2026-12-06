@@ -51,8 +51,8 @@ trajectory_queue = test_trajectory_jobs.queue
 
 
 class RecordingQueue(test_trajectory_jobs.RecordingQueue):
-    def enqueue_player_analytics(self, job_id, attempt, rq_job_id):
-        self.enqueue_trajectory_cleaning(job_id, attempt, rq_job_id)
+    def enqueue_player_analytics(self, job_id, attempt, rq_job_id, video_seconds=None):
+        self.enqueue_trajectory_cleaning(job_id, attempt, rq_job_id, video_seconds)
 
 
 @pytest.fixture

@@ -262,6 +262,25 @@ def test_team_mapping_is_explicit_and_gt_unknown_is_excluded():
     assert result["accuracy"] == 1 and result["eligible_tracks"] == 1
 
 
+def test_seed_identities_are_left_out_of_team_scoring():
+    boxes = [(i * 20.0, 0.0, i * 20.0 + 10, 20.0) for i in range(4)]
+    gt = [
+        observation(identity=str(i + 1), box=box, team="team_a" if i < 2 else "team_b")
+        for i, box in enumerate(boxes)
+    ]
+    pred = [observation(identity=str(10 + i), box=box) for i, box in enumerate(boxes)]
+    teams = {"10": "team_a", "11": "team_b", "12": "team_b", "13": "team_a"}
+    clip = clip_data(gt, pred, automatic_teams=teams)
+    everyone = evaluate_teams([clip])
+    assert everyone["accuracy"] == 0.5 and everyone["excluded_identities"] == 0
+    # Seeds 1 and 3 match their own prototypes; only 2 and 4 test generalisation.
+    result = evaluate_teams([clip], excluded={"synthetic": {"1", "3", "99"}})
+    assert result["eligible_tracks"] == 2 and result["excluded_identities"] == 2
+    assert result["accuracy"] == 0 and result["associated_tracks"] == 2
+    other_clip = evaluate_teams([clip], excluded={"another-clip": {"1", "3"}})
+    assert other_clip["eligible_tracks"] == 4
+
+
 def test_coordinate_error_5_metres_aggregates_and_missing_pairs():
     summary = error_summary([0, 5, 10])
     assert summary["mean"] == summary["median"] == 5

@@ -167,6 +167,84 @@ def test_wrong_fields_multiple_files_and_truncated_multipart_rejected(
     assert stored_files(settings) == []
 
 
+@pytest.mark.parametrize(
+    "headers, status, detail",
+    [
+        ({"Content-Type": "application/json"}, 415, "multipart/form-data"),
+        (
+            {"Content-Type": "multipart/form-data; boundary=" + "b" * 1100},
+            415,
+            "multipart/form-data",
+        ),
+        ({"Content-Length": "abc"}, 400, "content length"),
+        ({"Content-Length": "-1"}, 400, "content length"),
+        ({"Content-Length": str(10**12)}, 413, "upload size limit"),
+    ],
+)
+def test_upload_guard_rejects_bad_framing_before_reading_the_file(
+    client, domain, coach_headers, settings, headers, status, detail
+):
+    boundary = "guard"
+    body = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+        f'filename="a.mp4"\r\nContent-Type: video/mp4\r\n\r\nxx\r\n--{boundary}--\r\n'
+    ).encode()
+    result = client.post(
+        f"/api/matches/{domain['matches'][0]['id']}/video",
+        headers={
+            **coach_headers,
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            **headers,
+        },
+        content=body,
+    )
+    assert result.status_code == status
+    assert detail in result.json()["detail"]
+    assert stored_files(settings) == []
+
+
+@pytest.mark.parametrize(
+    "part, expected",
+    [
+        # python-multipart refuses any single header over its own limit (~8 KiB).
+        ("one_long_header", "valid multipart"),
+        # Headers each under that limit still share the guard's 16 KiB budget.
+        ("many_headers", "headers are too large"),
+        ("extra_field", "exactly one"),
+    ],
+)
+def test_upload_guard_rejects_oversized_headers_and_extra_fields(
+    client, domain, coach_headers, settings, clip, part, expected
+):
+    boundary = "guard"
+    head = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+        'filename="a.mp4"\r\nContent-Type: video/mp4\r\n'
+    )
+    if part == "one_long_header":
+        head += "X-Padding: " + "p" * (17 * 1024) + "\r\n"
+    if part == "many_headers":
+        head += "".join(f"X-Padding-{n}: {'p' * 4096}\r\n" for n in range(5))
+    body = (head + "\r\n").encode() + clip + f"\r\n--{boundary}".encode()
+    if part == "extra_field":
+        body += (
+            '\r\nContent-Disposition: form-data; name="note"\r\n\r\nhello\r\n'
+            f"--{boundary}"
+        ).encode()
+    body += b"--\r\n"
+    result = client.post(
+        f"/api/matches/{domain['matches'][0]['id']}/video",
+        headers={
+            **coach_headers,
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        },
+        content=body,
+    )
+    assert result.status_code == 422
+    assert expected in result.json()["detail"]
+    assert stored_files(settings) == []
+
+
 def test_invalid_and_duplicate_replacement_preserve_active_source(
     client, domain, coach_headers, clip, settings
 ):

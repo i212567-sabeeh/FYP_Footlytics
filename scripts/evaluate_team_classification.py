@@ -5,6 +5,9 @@
 Replays the production classify_tracking over saved ByteTrack output, decoding
 frames from the dataset JPEGs (verified pixel-identical to the frozen MOV
 decode), and scores each ground-truth identity with the unchanged evaluator.
+In seeded mode the seed players, whose crops built the prototypes, are left out
+of the headline metrics (they would match their own prototype); the scores that
+include them are kept alongside for comparison with earlier reports.
 Variants change only declared settings (--set NAME=VALUE). Run from the
 repository root; the output directory must be new.
 """
@@ -112,6 +115,7 @@ def seeded_prototypes(clip, mapping_path: Path, frame, settings, count: int):
     fits a prototype with the unchanged validation rules. Like a user who is told
     a crop is too weak, take the first crops (reference order) that pass the
     per-crop quality check; if examples still disagree, retry with fewer.
+    Returns the prototypes and the GT identities whose crops built them.
     """
     mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
     names = {
@@ -120,6 +124,7 @@ def seeded_prototypes(clip, mapping_path: Path, frame, settings, count: int):
     }
     boxes = {r.track_id: r.box for r in clip.annotations if r.frame == 0 and r.track_id}
     chosen = {team: [] for team in names.values()}
+    chosen_ids = {team: [] for team in names.values()}
     for sample in mapping["reference_samples"]:
         team = names[sample["team"]]
         if sample["source_image"] == "000001.jpg" and len(chosen[team]) < count:
@@ -130,18 +135,20 @@ def seeded_prototypes(clip, mapping_path: Path, frame, settings, count: int):
                 and feature.quality >= settings.team_unknown_threshold
             ):
                 chosen[team].append(feature)
-    prototypes = {}
+                chosen_ids[team].append(str(sample["gt_track_id"]))
+    prototypes, seeds = {}, set()
     for team, samples in chosen.items():
         for size in range(len(samples), 0, -1):
             try:
                 prototypes[team] = fit_prototype(samples[:size], settings)
+                seeds.update(chosen_ids[team][:size])
                 break
             except ValueError:
                 continue
         else:
             raise ValueError(f"No valid seed examples for {team.value}")
     validate_prototypes(prototypes)
-    return prototypes
+    return prototypes, seeds
 
 
 def main() -> None:
@@ -176,6 +183,7 @@ def main() -> None:
         "seed_examples_per_team": args.seed_examples,
         "clips": {},
     }
+    excluded: dict[str, set[str]] = {}
     for clip in clips:
         clip_id = clip.clip.clip_id
         tracks_path = args.predictions.parent / clip_id / "tracks.csv"
@@ -185,9 +193,9 @@ def main() -> None:
         def load_frame(number, folder=folder):
             return cv2.imread(str(folder / f"{number + 1:06d}.jpg"), cv2.IMREAD_COLOR)
 
-        prototypes = None
+        prototypes, seeds = None, set()
         if args.seed_examples:
-            prototypes = seeded_prototypes(
+            prototypes, seeds = seeded_prototypes(
                 clip,
                 args.mapping_root / clip_id / "team_mapping.json",
                 load_frame(0),
@@ -206,6 +214,7 @@ def main() -> None:
             prototypes=prototypes,
         )
         clip.automatic_teams = {str(p.track_id): p.team.value for p in run.predictions}
+        excluded[clip_id] = seeds
         result["clips"][clip_id] = {
             "seconds": time.perf_counter() - start,
             "sampled_frames": run.sampled_frames,
@@ -216,10 +225,13 @@ def main() -> None:
                 for team in ("team_a", "team_b", "unknown")
             },
             "diagnostics": run.diagnostics,
-            "metrics": evaluate_teams([clip]),
+            "seed_identities": sorted(seeds),
+            "metrics": evaluate_teams([clip], excluded=excluded),
+            "metrics_including_seeds": evaluate_teams([clip]),
             "safety": officials_with_team(clip, clip.automatic_teams),
         }
-    result["overall"] = evaluate_teams(clips)
+    result["overall"] = evaluate_teams(clips, excluded=excluded)
+    result["overall_including_seeds"] = evaluate_teams(clips)
     result["overall"]["officials_with_team_label"] = sum(
         item["safety"]["officials_with_team_label"] for item in result["clips"].values()
     )
@@ -235,6 +247,7 @@ def main() -> None:
         f"classified={overall['classified_tracks']}/{overall['eligible_tracks']} "
         f"accuracy={overall['accuracy']:.4f} "
         f"accuracy_among_classified={overall['accuracy_among_classified']} "
+        f"excluded_seeds={overall['excluded_identities']} "
         f"officials_labelled={overall['officials_with_team_label']}/"
         f"{overall['officials']} mode={result['mode']}"
     )

@@ -7,7 +7,12 @@ from pathlib import Path
 from numpy.typing import ArrayLike
 
 from app.cv import homography
-from app.cv.player_position import PitchPosition, bottom_center, map_ground_points
+from app.cv.player_position import (
+    PitchPosition,
+    bottom_center,
+    cut_at_frame_edge,
+    map_ground_points,
+)
 from app.cv.tracking_rows import TrackingRowsError, TrackObservation, tracking_rows
 from app.schemas.detection import DetectionSummary
 from app.schemas.tracking import TrackingSummary
@@ -29,6 +34,8 @@ class CoordinateRun:
     unique_tracks: int
     first_frame: int | None
     last_frame: int | None
+    # Mapped positions from boxes cut at the bottom or a side edge (biased).
+    edge_cut_rows: int = 0
 
 
 def map_tracking(
@@ -51,7 +58,7 @@ def map_tracking(
         raise CoordinateMappingError(
             "The calibration cannot map pitch coordinates."
         ) from error
-    total = skipped = mapped = inside = 0
+    total = skipped = mapped = inside = edge_cut = 0
     first = last = None
     seen: set[int] = set()
     mapped_tracks: set[int] = set()
@@ -94,6 +101,9 @@ def map_tracking(
                 skipped += 1  # No repair, no invented position; count the omission.
             else:
                 batch.append((row, point))
+                edge_cut += cut_at_frame_edge(
+                    row.box, detection.frame_width, detection.frame_height
+                )
             if total % MAPPING_BATCH_ROWS == 0:
                 flush()
         if total != tracking.total_track_rows or len(seen) != tracking.unique_tracks:
@@ -107,5 +117,13 @@ def map_tracking(
     finally:
         rows.close()
     return CoordinateRun(
-        total, mapped, skipped, inside, mapped - inside, len(mapped_tracks), first, last
+        total,
+        mapped,
+        skipped,
+        inside,
+        mapped - inside,
+        len(mapped_tracks),
+        first,
+        last,
+        edge_cut,
     )

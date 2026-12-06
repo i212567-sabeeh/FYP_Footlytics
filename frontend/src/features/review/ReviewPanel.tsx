@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { CircleDashed, Info, Play, RefreshCw, RotateCw, Route, ScanSearch } from 'lucide-react'
 import { StatusBadge } from '../../components/StatusBadge'
-import { ApiError, apiRequest } from '../../api/client'
+import { apiRequest, isQueueOutage } from '../../api/client'
 import { availabilityOf } from '../analytics/results'
 import { AvailabilityBadge, Note } from '../analytics/ResultState'
 import { ErrorMessage, QueryState } from '../football/ui'
@@ -59,11 +59,14 @@ export function ReviewPanel({ matchId, videoId, kind, query, latest, canManage, 
   })
   const state = availabilityOf(query)
   const unavailable = state === 'missing' || state === 'stale'
+  // A transient refresh failure is reported but keeps the last summary and chosen
+  // frame; a 403/404/409 answer means the result is no longer current or permitted.
+  const kept = !query.error || state === 'error'
   // A summary for another video is never shown as current.
-  const replaced = !!query.data && !query.error && query.data.video_id !== videoId
-  const summary = query.data && !query.error && !replaced ? query.data : null
+  const replaced = !!query.data && kept && query.data.video_id !== videoId
+  const summary = query.data && kept && !replaced ? query.data : null
   const failed = latest?.status === 'failed' || latest?.status === 'cancelled'
-  const actionError = action.error instanceof ApiError && action.error.status === 503
+  const actionError = isQueueOutage(action.error)
     ? new Error('The processing queue is unavailable. Try again after the queue service is restored.') : action.error
   const Icon = copy.icon
 

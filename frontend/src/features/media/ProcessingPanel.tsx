@@ -1,10 +1,10 @@
 ﻿import { useRef, useState } from 'react'
 import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import { apiRequest, ApiError } from '../../api/client'
+import { apiRequest, isQueueOutage } from '../../api/client'
 import { StatusBadge } from '../../components/StatusBadge'
 import type { Page } from '../football/types'
 import { DateText, ErrorMessage, Pager, QueryState } from '../football/ui'
-import { jobsKey } from './api'
+import { jobsKey, UPLOAD_PENDING, useVideoUploading } from './api'
 import { JobHealthNotice } from './JobHealthNotice'
 import { isActiveJob, JOB_LABELS, type ProcessingJob } from './types'
 
@@ -66,10 +66,11 @@ export function ProcessingPanel({ matchId, videoId, canManage, hasActiveJob, pre
   const preparing = Boolean(current && isActiveJob(current))
   const prepared = succeeded(current)
   const failed = retryable(current)
-  const blocked = hasActiveJob || action.isPending || !query.isSuccess || !preparation.isSuccess
+  const uploading = useVideoUploading(matchId)
+  const blocked = hasActiveJob || action.isPending || uploading || !query.isSuccess || !preparation.isSuccess
   const label = preparing || (action.isPending && (action.variables === null || action.variables === current?.id))
     ? 'Preparing…' : prepared ? 'Video Prepared ✓' : failed ? 'Retry Preparation' : 'Prepare Video'
-  const actionError = action.error instanceof ApiError && action.error.status === 503
+  const actionError = isQueueOutage(action.error)
     ? new Error('The processing queue is unavailable. Try again after the queue service is restored. A failed job can be retried below.') : action.error
   const activeOthers = query.data?.items.filter((job) => job.id !== current?.id && isActiveJob(job)) ?? []
   const history = preparation.isSuccess ? query.data?.items.filter((job) => job.id !== current?.id && !isActiveJob(job)) ?? [] : []
@@ -88,6 +89,7 @@ export function ProcessingPanel({ matchId, videoId, canManage, hasActiveJob, pre
     </div>
     <p className="mt-3 text-sm leading-6 text-slate-400">Preparation validates the current video and is needed only once per source. Detection and tracking are available in Player Detection &amp; Tracking Review.</p>
     {!videoId && <p className="mt-3 text-sm text-slate-400">Upload a valid match video before starting preparation.</p>}
+    {canManage && uploading && <p className="mt-3 text-sm text-slate-400">{UPLOAD_PENDING}</p>}
     <ErrorMessage error={actionError} />
     {videoId && <QueryState query={preparation} />}
     <QueryState query={query} />

@@ -52,9 +52,11 @@ export function FramePreview({ matchId, kind, summary }: { matchId: number; kind
   const preview = useQuery({
     queryKey: [...reviewKey(matchId), kind, 'frame', summary.job_id, summary.job_updated_at, selected],
     queryFn: ({ signal }) => loadReviewFrame(matchId, kind, summary, selected, signal),
-    retry: false, gcTime: 0,
+    // One saved frame of one job version never changes, so focus does not reload it.
+    retry: false, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
   })
-  const shown = pending === null && preview.data && !preview.error && !preview.isFetching ? preview.data : undefined
+  // A reload of the same frame keeps it on screen; another frame starts without data.
+  const shown = pending === null && preview.data && !preview.error ? preview.data : undefined
   const current = pending ?? selected ?? preview.data?.frameNumber ?? null
   const position = range && current !== null ? positionOf(range, current) : null
   const value = draft ?? (current === null ? '' : String(current))

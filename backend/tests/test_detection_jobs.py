@@ -9,6 +9,7 @@ import test_football
 import test_jobs
 from conftest import TEST_PASSWORD, migration_config
 from rq.serializers import JSONSerializer
+from rq.timeouts import JobTimeoutException
 from sqlalchemy import inspect, select, text, update
 
 from alembic import command
@@ -30,10 +31,15 @@ source_video = test_jobs.source_video
 
 
 class RecordingQueue(test_jobs.RecordingQueue):
-    def enqueue_player_detection(self, job_id, attempt, rq_job_id):
+    def __init__(self):
+        super().__init__()
+        self.video_seconds: list[float | None] = []
+
+    def enqueue_player_detection(self, job_id, attempt, rq_job_id, video_seconds=None):
         if self.unavailable:
             raise QueueUnavailable("Synthetic Redis failure")
         self.calls.append((job_id, attempt, rq_job_id))
+        self.video_seconds.append(video_seconds)
 
 
 @pytest.fixture
@@ -90,6 +96,7 @@ class FixtureDetector(BaseDetector):
 @pytest.fixture
 def detector(settings, monkeypatch):
     monkeypatch.setattr(player_detection, "get_settings", lambda: settings)
+    settings.detection_low_count_warning = 0  # The fixture finds one player a frame.
     factory = Mock(return_value=FixtureDetector())
     monkeypatch.setattr(player_detection, "YoloPlayerDetector", factory)
     return factory
@@ -478,6 +485,63 @@ def test_rq_delivery_uses_existing_json_queue_and_detection_timeout(
     assert job.timeout == settings.detection_job_timeout_seconds
     assert job.failure_callback is video_preparation.record_rq_failure
     queue.close()
+
+
+@pytest.mark.parametrize(
+    "video_seconds, timeout", [(None, 3600), (60, 3600), (5400, 21600), (5400.1, 21601)]
+)
+def test_cv_timeout_keeps_its_floor_and_scales_with_video_length(
+    settings, monkeypatch, video_seconds, timeout
+):
+    settings.detection_job_timeout_seconds = 3600
+    settings.cv_job_timeout_per_video_second = 4
+    queue = RQJobQueue(settings)
+    persist = Mock()
+    monkeypatch.setattr(queue.queue, "enqueue_job", persist)
+    queue.enqueue_player_detection(12, 2, "detection", video_seconds=video_seconds)
+    queue.enqueue_player_analytics(13, 0, "analytics", video_seconds=video_seconds)
+    assert [call.args[0].timeout for call in persist.call_args_list] == [timeout] * 2
+    queue.close()
+
+
+def test_few_detected_players_warn_about_the_inference_size(
+    client, source_video, calibrated, coach_headers, queue, detector, settings
+):
+    settings.detection_low_count_warning = 3
+    job = enqueue(client, source_video, coach_headers)
+    player_detection.detect_players(job["id"], 0)
+    result = job_read(client, job, coach_headers)
+    assert result["status"] == "completed_with_warnings"
+    assert result["detection_summary"]["average_detections_per_processed_frame"] == 1
+    assert (
+        "Few players were detected: 1.0 per sampled frame"
+        in (result["warning_message"])
+    )
+    assert "YOLO_IMAGE_SIZE" in result["warning_message"]
+
+
+def test_cv_jobs_are_enqueued_with_the_video_length(
+    client, source_video, calibrated, coach_headers, queue
+):
+    enqueue(client, source_video, coach_headers)
+    assert queue.video_seconds == [source_video[0].duration_seconds]
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_time_limit_stop_reports_the_time_limit(
+    client, source_video, calibrated, coach_headers, queue, detector, wrapped
+):
+    job = enqueue(client, source_video, coach_headers)
+    error = JobTimeoutException("Task exceeded maximum timeout value (3600 seconds)")
+    if wrapped:  # YoloPlayerDetector wraps any interruption of inference.
+        cause, error = error, DetectionError("Player detection inference failed.")
+        error.__cause__ = cause
+    detector.return_value.detect = Mock(side_effect=error)
+    with pytest.raises(type(error)):
+        player_detection.detect_players(job["id"], 0)
+    result = job_read(client, job, coach_headers)
+    assert result["status"] == "failed"
+    assert "processing time limit" in result["error_message"]
 
 
 def test_external_failure_callback_covers_detection_attempts(

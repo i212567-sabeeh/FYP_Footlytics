@@ -116,6 +116,39 @@ def test_extra_landmarks_add_leave_one_out_consistency(
     assert client.get(endpoint(source), headers=coach_headers).json() == saved
 
 
+def test_noisy_extra_landmarks_keep_corner_landmarks_valid(
+    client, source, payload, coach_headers
+):
+    # Interior landmarks clicked 0.3 m off towards their nearest touchline stay
+    # well inside the 0.5 m RANSAC inlier threshold, but the over-determined fit
+    # then projects the exact corner landmarks about 7 cm outside the lines.
+    # That is ordinary click noise, not an invalid calibration.
+    payload["image_points"] += [{"x": 31.5, "y": 11.75}, {"x": 31.5, "y": 35.25}]
+    payload["pitch_points"] += [{"x": 52.5, "y": 16.7}, {"x": 52.5, "y": 51.3}]
+    response = client.post(endpoint(source), headers=coach_headers, json=payload)
+    assert response.status_code == 201, response.text
+    quality = response.json()["quality"]
+    assert quality["fit_point_count"] == 6
+    assert quality["validation_method"] == "leave_one_out"
+    assert quality["fit_residual_metres"] < 0.5
+
+
+def test_extra_landmark_projecting_far_outside_the_pitch_is_rejected(
+    client, source, payload, coach_headers
+):
+    # The four consistent pairs place the pitch inside the frame, so the extra
+    # image point maps about 19.5 m beyond the goal line it claims to mark.
+    payload["image_points"] = [
+        {"x": x, "y": y} for x, y in [(10, 8), (53, 8), (53, 39), (10, 39), (2, 23.5)]
+    ]
+    payload["pitch_points"] = [
+        {"x": x, "y": y} for x, y in [(0, 0), (105, 0), (105, 68), (0, 68), (0, 34)]
+    ]
+    response = client.post(endpoint(source), headers=coach_headers, json=payload)
+    assert response.status_code == 422, response.text
+    assert "Transformed calibration points" in response.json()["detail"]
+
+
 @pytest.mark.parametrize("timestamp,number", [(None, 0), (0.3, 3)])
 def test_real_first_and_later_frame_jpeg(
     client, source, coach_headers, timestamp, number

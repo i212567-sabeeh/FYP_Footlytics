@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { BrandMark } from '../components/BrandMark'
+import { ErrorBoundary } from '../components/ErrorBoundary'
 import { useAuth } from '../hooks/useAuth'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { MobileNav } from './MobileNav'
@@ -24,7 +25,7 @@ function SkipLink() {
   </a>
 }
 
-function PublicLayout() {
+function PublicLayout({ pathname }: { pathname: string }) {
   return <div className="min-h-dvh bg-canvas text-slate-100">
     <SkipLink />
     <header className="border-b border-line">
@@ -33,7 +34,7 @@ function PublicLayout() {
         <span className="text-sm text-slate-400">Post-match analysis</span>
       </div>
     </header>
-    <main id="main-content" className="mx-auto max-w-6xl px-4 py-12 sm:px-6"><Outlet /></main>
+    <main id="main-content" className="mx-auto max-w-6xl px-4 py-12 sm:px-6"><ErrorBoundary resetKey={pathname}><Outlet /></ErrorBoundary></main>
   </div>
 }
 
@@ -48,7 +49,7 @@ export function AppLayout() {
   // The drawer belongs to the page it opened on, so navigating closes it; it
   // also closes if the viewport grows into the persistent-sidebar layout.
   const menuOpen = !desktop && menuPath === pathname
-  if (!user) return <PublicLayout />
+  if (!user) return <PublicLayout pathname={pathname} />
 
   function toggleCollapsed() {
     const next = !collapsed
@@ -66,7 +67,8 @@ export function AppLayout() {
     <div className="flex min-w-0 flex-1 flex-col" inert={menuOpen}>
       <TopBar user={user} onLogout={logout} menuOpen={menuOpen} onOpenMenu={() => setMenuPath(pathname)} menuButton={menuButton} />
       <main id="main-content" className={`mx-auto w-full flex-1 px-4 py-8 sm:px-6 lg:px-8 lg:py-10 ${isWideRoute(pathname) ? 'max-w-[1600px]' : 'max-w-6xl'}`}>
-        <Outlet />
+        {/* A page that fails to render keeps the shell; navigating resets it. */}
+        <ErrorBoundary resetKey={pathname}><Outlet /></ErrorBoundary>
       </main>
     </div>
     {menuOpen && <MobileNav user={user} onClose={closeMenu} returnFocus={menuButton} />}

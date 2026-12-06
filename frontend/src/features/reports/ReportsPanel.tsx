@@ -5,7 +5,7 @@ import { apiRequest } from '../../api/client'
 import { jobVersion } from '../analytics/api'
 import type { Availability } from '../analytics/results'
 import { AvailabilityBadge, Note } from '../analytics/ResultState'
-import { jobsKey } from '../media/api'
+import { jobsKey, UPLOAD_PENDING, useVideoUploading } from '../media/api'
 import { JobHealthNotice } from '../media/JobHealthNotice'
 import { isActiveJob, type ProcessingJob } from '../media/types'
 import { downloadReportFile, reportKey, type DownloadKind, type ReportStatus } from './api'
@@ -18,9 +18,11 @@ export function ReportsPanel({ matchId, version, jobs, canManage, playersReady, 
   matchId: number; version: string; jobs: ProcessingJob[]; canManage: boolean; playersReady: boolean; teamsReady: boolean
 }) {
   const client = useQueryClient()
-  const query = useQuery({ queryKey: [...reportKey(matchId), version, jobVersion(jobs, ['match_report'])], gcTime: 0,
+  // Versioned like the analytics it summarises: focus must not refetch and hide it.
+  const query = useQuery({ queryKey: [...reportKey(matchId), version, jobVersion(jobs, ['match_report'])], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
     queryFn: ({ signal }) => apiRequest<ReportStatus>(`matches/${matchId}/report`, { signal }) })
   const latest = jobs.find((job) => job.job_type === 'match_report')
+  const uploading = useVideoUploading(matchId)
   const active = jobs.some(isActiveJob)
   const status = query.isSuccess && !query.isFetching ? query.data : undefined
   const generate = useMutation({ mutationFn: (retryId?: number) => apiRequest<ProcessingJob>(retryId === undefined
@@ -53,6 +55,7 @@ export function ReportsPanel({ matchId, version, jobs, canManage, playersReady, 
           {status && !status.available && !status.stale && <p className="text-slate-300">No report generated yet.</p>}
           {status?.stale && <p className="text-amber-200">Analytics have changed. Regenerate the report to include current results.</p>}
           {status?.current && status.summary && <p className="text-emerald-300">Current report · {status.summary.page_count} pages · Generated {new Date(status.summary.generated_at).toLocaleString()}</p>}
+          {canManage && uploading && <p className="text-slate-400">{UPLOAD_PENDING}</p>}
         </div>
         {status?.current && status.summary && <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
           {[['File size', fileSize(status.summary.size_bytes)], ['Player rows', status.summary.player_rows], ['Team rows', status.summary.team_rows], ['Heatmaps', status.summary.heatmaps]].map(([label, value]) =>
@@ -67,9 +70,9 @@ export function ReportsPanel({ matchId, version, jobs, canManage, playersReady, 
           {latest.warning_message && <p className="mt-2 break-words text-amber-200">{latest.warning_message}</p>}
         </div>}
         <div className="mt-auto flex flex-wrap gap-2 pt-5">
-          {canManage && <button className="button-primary" disabled={active || generate.isPending} onClick={() => generate.mutate(undefined)}>
+          {canManage && <button className="button-primary" disabled={active || uploading || generate.isPending} onClick={() => generate.mutate(undefined)}>
             <Play aria-hidden="true" className="size-4" />{generate.isPending ? 'Submitting…' : 'Generate PDF Report'}</button>}
-          {canManage && latest && ['failed', 'cancelled'].includes(latest.status) && <button className="button-secondary" disabled={active || generate.isPending} onClick={() => generate.mutate(latest.id)}>
+          {canManage && latest && ['failed', 'cancelled'].includes(latest.status) && <button className="button-secondary" disabled={active || uploading || generate.isPending} onClick={() => generate.mutate(latest.id)}>
             <RotateCw aria-hidden="true" className="size-4" />Retry PDF Report</button>}
           <button className="button-secondary" disabled={!status?.current || download.isPending} onClick={() => download.mutate('report')}>{downloadIcon('report')}Download PDF Report</button>
         </div>

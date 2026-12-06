@@ -140,8 +140,10 @@ def coordinates(tracks, settings, session, request):
 
 
 class RecordingQueue(test_coordinate_jobs.RecordingQueue):
-    def enqueue_trajectory_cleaning(self, job_id, attempt, rq_job_id):
-        self.enqueue_coordinate_mapping(job_id, attempt, rq_job_id)
+    def enqueue_trajectory_cleaning(
+        self, job_id, attempt, rq_job_id, video_seconds=None
+    ):
+        self.enqueue_coordinate_mapping(job_id, attempt, rq_job_id, video_seconds)
 
 
 @pytest.fixture

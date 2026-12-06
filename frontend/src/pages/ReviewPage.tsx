@@ -1,13 +1,14 @@
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { ArrowLeft, Crosshair, Lock, RefreshCw, Route, ScanSearch, Video, VideoOff } from 'lucide-react'
 import { Link, useParams } from 'react-router'
+import { jobVersion } from '../features/analytics/api'
 import { Note } from '../features/analytics/ResultState'
 import { useCalibration } from '../features/calibration/api'
 import { useRecord } from '../features/football/api'
 import { useCapabilities } from '../features/football/hooks'
 import type { FootballMatch } from '../features/football/types'
 import { QueryState } from '../features/football/ui'
-import { mediaKey, useMatchJobs, useMatchVideo } from '../features/media/api'
+import { mediaKey, UPLOAD_PENDING, useMatchJobs, useMatchVideo, useVideoUploading } from '../features/media/api'
 import { isActiveJob, type MatchVideo } from '../features/media/types'
 import { useReviewSummary } from '../features/review/api'
 import { ReviewPanel } from '../features/review/ReviewPanel'
@@ -20,6 +21,8 @@ const CALIBRATION: Record<CalibrationState, [string, string]> = {
   missing: ['No pitch calibration', 'border-amber-400/30 bg-amber-400/10 text-amber-200'],
   error: ['Calibration status unavailable', 'border-line-strong text-slate-300'],
 }
+// The jobs that publish the reviewed results; other stages never change them.
+const REVIEW_JOBS = ['player_detection', 'player_tracking'] as const
 const seconds = (value: number) => value < 60 ? `${value.toFixed(1)} s` : `${Math.floor(value / 60)}:${String(Math.round(value % 60)).padStart(2, '0')}`
 
 function ReviewHeader({ match, video, calibration, onRefresh }: {
@@ -65,9 +68,9 @@ function ReviewContent({ match }: { match: FootballMatch }) {
   const calibration = useCalibration(match.id, video.data?.id)
   const jobs = useMatchJobs(match.id, 0, true)
   const active = jobs.data?.items.some(isActiveJob) ?? false
-  // Completion/retry changes refresh current summaries; progress updates alone
-  // do not reload a saved image every two seconds.
-  const version = jobs.data?.items.map((job) => `${job.id}:${job.status}:${job.retry_count}`).join('|') ?? ''
+  // Completion/retry changes of review jobs refresh current summaries; progress
+  // updates and unrelated jobs do not reload a saved image or reset the chosen frame.
+  const version = jobVersion(jobs.data?.items ?? [], REVIEW_JOBS)
   const detection = useReviewSummary(match.id, 'detections', video.data?.id, version, jobs.isSuccess && !video.error)
   const tracking = useReviewSummary(match.id, 'tracking', video.data?.id, version, jobs.isSuccess && !video.error)
   const canManage = capability.match && match.club.is_active && !match.is_archived
@@ -76,8 +79,11 @@ function ReviewContent({ match }: { match: FootballMatch }) {
     && calibration.data.pitch_width_metres === match.pitch_width_metres && !calibration.error
   const calibrationState: CalibrationState | null = !video.data ? null : calibration.error ? 'error'
     : calibration.data === undefined ? 'checking' : !calibration.data ? 'missing' : calibrated ? 'current' : 'outdated'
-  const ready = calibrated && jobs.isSuccess && !jobs.error && !!video.data && !video.error && !active
-  const prerequisite = !video.data ? 'Upload a match video first.' : !calibrated ? 'Save a current pitch calibration before starting processing.' : active ? 'A processing job is queued or running.' : null
+  const uploading = useVideoUploading(match.id)
+  const ready = calibrated && jobs.isSuccess && !jobs.error && !!video.data && !video.error && !active && !uploading
+  // Loaded data stays usable through a failed background refresh, which is reported above.
+  const loaded = jobs.data !== undefined && (video.data !== undefined || !video.error)
+  const prerequisite = uploading ? UPLOAD_PENDING : !video.data ? 'Upload a match video first.' : !calibrated ? 'Save a current pitch calibration before starting processing.' : active ? 'A processing job is queued or running.' : null
 
   return <>
     <ReviewHeader match={match} video={video} calibration={calibrationState} onRefresh={() => void client.invalidateQueries({ queryKey: mediaKey(match.id) })} />
@@ -85,7 +91,7 @@ function ReviewContent({ match }: { match: FootballMatch }) {
     <QueryState query={jobs} />
     {video.data && <QueryState query={calibration} />}
     {!canManage && <Note icon={Lock}>Read-only review.</Note>}
-    {!video.error && !jobs.error && jobs.isSuccess && <div className="mt-6 grid min-w-0 gap-6 2xl:grid-cols-2">
+    {loaded && <div className="mt-6 grid min-w-0 gap-6 2xl:grid-cols-2">
       <ReviewPanel matchId={match.id} videoId={video.data?.id} kind="detections" query={detection}
         latest={jobs.data?.items.find((job) => job.video_id === video.data?.id && job.job_type === 'player_detection')}
         canManage={canManage} canRun={ready} prerequisite={prerequisite} />
@@ -102,6 +108,6 @@ export function ReviewPage() {
   const match = useRecord<FootballMatch>(`matches/${matchId}`)
   return <section className="min-w-0">
     <QueryState query={match} />
-    {match.data && !match.error && <ReviewContent key={match.data.id} match={match.data} />}
+    {match.data && <ReviewContent key={match.data.id} match={match.data} />}
   </section>
 }

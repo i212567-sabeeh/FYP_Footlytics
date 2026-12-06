@@ -66,8 +66,10 @@ def calibrated(source_video, session, admin):
 
 
 class RecordingQueue(test_tracking_jobs.RecordingQueue):
-    def enqueue_coordinate_mapping(self, job_id, attempt, rq_job_id):
-        self.enqueue_player_tracking(job_id, attempt, rq_job_id)
+    def enqueue_coordinate_mapping(
+        self, job_id, attempt, rq_job_id, video_seconds=None
+    ):
+        self.enqueue_player_tracking(job_id, attempt, rq_job_id, video_seconds)
 
 
 @pytest.fixture
@@ -196,6 +198,24 @@ def test_coordinate_mapping_smoke_real_homography_and_persisted_csv(
     assert (
         output_path.read_bytes() and len(list(settings.storage_dir.rglob("*.csv"))) == 3
     )
+
+
+def test_positions_from_boxes_cut_at_the_frame_edge_are_counted_not_moved(
+    client, tracks, coach_headers, queue, settings, engine
+):
+    path = settings.storage_dir / tracks.artifact_relative_path
+    rows = rows_at(path)
+    rows[0]["y2"] = "48"  # The bottom edge of the 64x48 frame.
+    rewrite(path, rows)
+    job = enqueue(client, tracks.match_id, coach_headers)
+    worker.map_coordinates(job["id"], 0)
+    stored = test_jobs.persisted_job(engine, job["id"])
+    assert stored.status == "completed" and stored.warning_message is None
+    assert stored.coordinate_summary["edge_cut_rows"] == 1
+    output = rows_at(settings.storage_dir / stored.artifact_relative_path)
+    assert float(output[0]["pixel_y"]) == 48  # Kept as measured.
+    data = summary(client, tracks.match_id, coach_headers).json()
+    assert data["edge_cut_rows"] == 1
 
 
 @pytest.mark.parametrize(
