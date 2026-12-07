@@ -11,6 +11,10 @@ class JobType(StrEnum):
     PLAYER_ANALYTICS = "player_analytics"
     TEAM_TACTICAL_ANALYTICS = "team_tactical_analytics"
     MATCH_REPORT = "match_report"
+    # Optional, experimental stages (Phases 16 and 17); core analytics never
+    # depend on them.
+    BALL_TRACKING = "ball_tracking"
+    MATCH_EVENTS = "match_events"
 
 
 class JobStatus(StrEnum):

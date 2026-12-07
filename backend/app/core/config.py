@@ -117,6 +117,70 @@ class Settings(BaseSettings):
     player_heatmap_bins_x: int = Field(default=20, ge=1, le=100)
     player_heatmap_bins_y: int = Field(default=12, ge=1, le=100)
     tactics_min_players_per_team: int = Field(default=3, ge=2, le=22)
+    # Optional ball stage (Phase 16): pretrained COCO "sports ball" boxes from
+    # YOLO_MODEL. The ball is a few pixels wide, so it needs a larger inference
+    # size than players; "auto" tiling cuts frames wider than twice their height
+    # into overlapping tiles of the frame height so the ball keeps its pixels.
+    ball_image_size: int = Field(default=1280, ge=32, le=4096, multiple_of=32)
+    ball_confidence: float = Field(default=0.1, gt=0, le=1, allow_inf_nan=False)
+    ball_frame_stride: int = Field(default=2, ge=1, le=10000)
+    ball_tiling: Literal["auto", "off"] = "auto"
+    ball_max_candidates: int = Field(default=5, ge=1, le=50)
+    # Ball path selection (app.cv.ball_tracker): candidates link across at most
+    # BALL_MAX_GAP_SECONDS within jitter + speed x time. Speed is in frame widths
+    # per second so the limit follows the image scale. The gap and restart
+    # penalty were chosen by sweep on development clips and checked once on
+    # held-out clips (docs/BALL_AND_EVENTS.md).
+    ball_max_speed_widths_per_second: float = Field(
+        default=1.0, gt=0, le=10, allow_inf_nan=False
+    )
+    ball_jitter_px: float = Field(default=10, ge=0, le=500, allow_inf_nan=False)
+    ball_max_gap_seconds: float = Field(default=1.0, gt=0, le=5, allow_inf_nan=False)
+    ball_restart_penalty: float = Field(default=2.0, ge=0, le=10, allow_inf_nan=False)
+    ball_min_segment_detections: int = Field(default=3, ge=1, le=100)
+    # Warn when the tracked ball covers less than this share of sampled frames.
+    ball_low_coverage_warning: float = Field(
+        default=0.5, ge=0, le=1, allow_inf_nan=False
+    )
+    # Phase 17 (experimental, unvalidated): possession, passes and shots from
+    # the ball and player pitch positions. No event ground truth exists for this
+    # footage, so these are documented heuristics, not tuned values.
+    # A player controls the ball within this distance of their ground point.
+    event_control_radius_metres: float = Field(
+        default=2.0, gt=0, le=10, allow_inf_nan=False
+    )
+    # Both teams this close to equal distance: contested, nobody controls it.
+    event_contest_margin_metres: float = Field(
+        default=0.5, ge=0, le=5, allow_inf_nan=False
+    )
+    event_min_control_frames: int = Field(default=2, ge=1, le=100)
+    # A player's spell survives control gaps up to this long.
+    event_max_spell_gap_seconds: float = Field(
+        default=1.0, gt=0, le=10, allow_inf_nan=False
+    )
+    # Spells further apart are not linked into a pass or turnover.
+    event_max_link_seconds: float = Field(default=5.0, gt=0, le=30, allow_inf_nan=False)
+    # Shorter same-team changes are more likely a track-identity switch.
+    event_min_pass_distance_metres: float = Field(
+        default=3.0, ge=0, le=50, allow_inf_nan=False
+    )
+    event_shot_min_speed_mps: float = Field(
+        default=15.0, gt=0, le=60, allow_inf_nan=False
+    )
+    event_shot_max_distance_metres: float = Field(
+        default=30.0, gt=0, le=120, allow_inf_nan=False
+    )
+    event_shot_window_seconds: float = Field(
+        default=0.5, gt=0, le=5, allow_inf_nan=False
+    )
+    # Accepted miss beyond each goalpost, for calibration and airborne error.
+    event_goal_margin_metres: float = Field(
+        default=2.0, ge=0, le=20, allow_inf_nan=False
+    )
+    # Ball and player samples further apart in time are not compared.
+    event_sync_tolerance_seconds: float = Field(
+        default=0.1, gt=0, le=1, allow_inf_nan=False
+    )
     device: str = "auto"
     max_upload_size: int = Field(default=2 * 1024**3, gt=0)
     # Every other request body is small JSON; refuse larger ones before reading.

@@ -92,6 +92,24 @@ class JobQueue(Protocol):
         video_seconds: float | None = None,
     ) -> None: ...
 
+    def enqueue_ball_tracking(
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
+    ) -> None: ...
+
+    def enqueue_match_events(
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
+    ) -> None: ...
+
     def discard(self, rq_job_id: str) -> None: ...
 
 
@@ -258,6 +276,38 @@ class RQJobQueue:
     ) -> None:
         self._enqueue(
             "app.workers.player_analytics.analyze_players",
+            job_id,
+            attempt,
+            rq_job_id,
+            cv_job_timeout(self.settings, video_seconds),
+        )
+
+    def enqueue_ball_tracking(
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
+    ) -> None:
+        self._enqueue(
+            "app.workers.ball_tracking.track_match_ball",
+            job_id,
+            attempt,
+            rq_job_id,
+            cv_job_timeout(self.settings, video_seconds),
+        )
+
+    def enqueue_match_events(
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
+    ) -> None:
+        self._enqueue(
+            "app.workers.match_events.infer_match_events",
             job_id,
             attempt,
             rq_job_id,

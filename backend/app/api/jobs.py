@@ -194,6 +194,42 @@ def create_match_report(
     return _describe(job, request, workers)
 
 
+@router.post(
+    "/matches/{match_id}/jobs/ball-tracking",
+    response_model=ProcessingJobRead,
+    status_code=202,
+)
+def create_ball_tracking(
+    match_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: MatchEditor,
+    queue: QueueDependency,
+    workers: WorkerStatusDependency,
+):
+    job = job_service.create_ball_tracking(session, user, match_id, queue)
+    return _describe(job, request, workers)
+
+
+@router.post(
+    "/matches/{match_id}/jobs/match-events",
+    response_model=ProcessingJobRead,
+    status_code=202,
+)
+def create_match_events(
+    match_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: MatchEditor,
+    queue: QueueDependency,
+    workers: WorkerStatusDependency,
+):
+    job = job_service.create_match_events(
+        session, user, match_id, queue, request.app.state.settings
+    )
+    return _describe(job, request, workers)
+
+
 @router.get(
     "/matches/{match_id}/jobs/video-preparation",
     response_model=ProcessingJobRead | None,

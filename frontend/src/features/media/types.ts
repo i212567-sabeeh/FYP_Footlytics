@@ -22,6 +22,7 @@ export type JobStatus = 'queued' | 'running' | 'completed' | 'completed_with_war
 export type JobType = 'video_preparation' | 'player_detection' | 'player_tracking'
   | 'team_classification' | 'coordinate_mapping' | 'trajectory_cleaning'
   | 'player_analytics' | 'team_tactical_analytics' | 'match_report'
+  | 'ball_tracking' | 'match_events'
 
 export const JOB_LABELS: Record<JobType, string> = {
   video_preparation: 'Video preparation', player_detection: 'Player detection', player_tracking: 'Player tracking',
@@ -29,6 +30,7 @@ export const JOB_LABELS: Record<JobType, string> = {
   trajectory_cleaning: 'Trajectory cleaning', player_analytics: 'Track analytics',
   team_tactical_analytics: 'Team tactical analytics',
   match_report: 'Match PDF report',
+  ball_tracking: 'Ball tracking (experimental)', match_events: 'Match events (experimental)',
 }
 export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   queued: 'Queued', running: 'Running', completed: 'Completed',

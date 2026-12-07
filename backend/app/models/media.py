@@ -88,7 +88,8 @@ class ProcessingJob(Timestamps, Base):
         CheckConstraint(
             "job_type IN ('video_preparation', 'player_detection', 'player_tracking', "
             "'team_classification', 'coordinate_mapping', 'trajectory_cleaning', "
-            "'player_analytics', 'team_tactical_analytics', 'match_report')",
+            "'player_analytics', 'team_tactical_analytics', 'match_report', "
+            "'ball_tracking', 'match_events')",
             name="job_type",
         ),
         CheckConstraint(
@@ -150,6 +151,10 @@ class ProcessingJob(Timestamps, Base):
     tactics_summary: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     report_snapshot: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     report_summary: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    # Optional ball and event stages (Phases 16 and 17).
+    ball_summary: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    ball_snapshot: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    event_summary: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     artifact_relative_path: Mapped[str | None] = mapped_column(String(500))
     match: Mapped[Match] = relationship(foreign_keys=[match_id])
     video: Mapped[MatchVideo] = relationship(foreign_keys=[video_id])

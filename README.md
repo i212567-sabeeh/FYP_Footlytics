@@ -27,14 +27,19 @@ time-weighted heatmap data. Team analytics provide visible-team centroids, width
 depth, compactness, spacing and area. The Match Analytics dashboard displays these
 results and supports manual team corrections. Match PDFs and player/team CSV
 exports present the same saved results without rerunning CV or analytics.
-Missing analytics always use an empty state.
+Missing analytics always use an empty state. An experimental Ball & Events tab
+adds pretrained ball tracking and rule-based possession, pass, turnover and
+shot-candidate inference, outside the reports and exports.
 
 See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for all 18 phases.
 **Phase 5 — COMPLETE. Phase 6 — COMPLETE. Phase 7 — COMPLETE. Phase 8 — COMPLETE. Phase 9 — COMPLETE. Phase 10 — COMPLETE. Phase 11 — COMPLETE. Phase 12 — COMPLETE. Phase 13 — COMPLETE. Phase 14 — COMPLETE.**
-**Phases 1–15 — COMPLETE. Phases 16–17 — OPTIONAL / DEFERRED. Phase 18 — COMPLETE.**
+**Phases 1–15 — COMPLETE. Phase 18 — COMPLETE. Phases 16–17 — EXPERIMENTAL (added 2026-12-07).**
 
 The final core scope is Phases 1–15 plus Phase 18 integration and QA. Ball
-tracking and possession/pass/shot inference are intentionally deferred. Start with
+tracking (Phase 16) and possession/pass/shot inference (Phase 17) were added
+afterwards as experimental, opt-in jobs: ball tracking is measured on labelled
+clips, and the event rules are unvalidated
+([Phases 16–17](#phases-1617--experimental-ball-tracking-and-match-events)). Start with
 the setup below, then use [DEMO_GUIDE.md](DEMO_GUIDE.md). See
 [architecture and dependencies](docs/ARCHITECTURE.md) for the complete pipeline.
 
@@ -100,7 +105,7 @@ FYP_Footlytics/
 |   |   |-- api/ analytics/ auth/ core/ cv/ database/ evaluation/
 |   |   |-- models/ reports/ schemas/ services/ workers/
 |   |   `-- main.py
-|   |-- alembic/versions/ (0001_users_and_roles through 0016_processing_job_events)
+|   |-- alembic/versions/ (0001_users_and_roles through 0017_ball_and_events)
 |   |-- tests/
 |   `-- alembic.ini, requirements*.txt, requirements-dev.lock, requirements-wsl-cpu.lock, pyproject.toml
 |-- storage/
@@ -192,7 +197,7 @@ python scripts/create_admin.py --email admin@example.com --name "FOOTLYTICS Admi
 ```
 
 Choose the password at the secure prompts; there is no default password. The
-current unique migration head is `0016_processing_job_events`. Never downgrade the
+current unique migration head is `0017_ball_and_events`. Never downgrade the
 development database to check migrations: pytest uses temporary databases.
 
 ### Start Redis, API and worker (separate Ubuntu terminals)
@@ -308,6 +313,9 @@ it currently has no effect and the individual settings below decide processing.
 | `DETECTION_JOB_TIMEOUT_SECONDS` | `21600`; the minimum time limit, in seconds, for each CV attempt (detection, tracking, teams, coordinates, trajectories, analytics) |
 | `DETECTION_LOW_COUNT_WARNING` | `3`; detection completes with a warning, naming `YOLO_IMAGE_SIZE`, when fewer confident players than this are found per sampled frame on average (`0` disables) |
 | `CV_JOB_TIMEOUT_PER_VIDEO_SECOND` | `20`; a longer video raises that limit to this many seconds per second of video (a 90-minute match gets 30 hours). An attempt stopped at its limit fails with an explicit time-limit message |
+
+Experimental ball and event settings (`BALL_*`, `EVENT_*`) are listed in
+[docs/BALL_AND_EVENTS.md](docs/BALL_AND_EVENTS.md#settings).
 
 **Processing configurations.** The defaults above are the broadcast
 configuration, the one scored on the SoccerNet-GSR broadcast clips (`yolo11n.pt`,
@@ -435,7 +443,8 @@ do not overwrite accounts or requests, and concurrent reviews accept only one
 decision. Run `python -m alembic -c backend/alembic.ini upgrade head` before
 starting the updated API/worker. Migration `0014_signup_requested_role` preserves
 legacy requests; `0015_team_color_prototypes` adds versioned team-color evidence;
-`0016_processing_job_events` adds the append-only job recovery audit (additive).
+`0016_processing_job_events` adds the append-only job recovery audit and
+`0017_ball_and_events` the experimental ball and event jobs (both additive).
 Restart already-running API/worker processes after code or migration changes.
 An older API rejects `requested_role` as an unexpected field.
 
@@ -1556,7 +1565,7 @@ delivery and PostgreSQL were not exercised by this phase's local checks.
 
 ## Phase 15 — Computer-vision evaluation
 
-**Phase 15 is complete. Phases 16–17 are optional / deferred.** The existing evaluator now
+**Phase 15 is complete.** The existing evaluator now
 has real results on three SoccerNet-GSR validation clips from three source games.
 Production CV, thresholds and frontend functionality are unchanged.
 
@@ -1669,6 +1678,31 @@ arbitrary user recordings or 5v5. It does not establish broad football accuracy,
 full-match identity stability, reliable team assignment or real trajectory accuracy.
 These are local metrics, not an official SoccerNet leaderboard submission.
 
+## Phases 16–17 — Experimental ball tracking and match events
+
+**Status: EXPERIMENTAL, added 2026-12-07 after the core scope.** Both stages are
+opt-in jobs on the Analytics page's **Ball & Events** tab. They change no existing
+result and are not part of the PDF report or CSV exports. Full method, settings,
+API and evaluation: [docs/BALL_AND_EVENTS.md](docs/BALL_AND_EVENTS.md).
+
+- **Ball tracking** (`ball_tracking` job, needs the saved calibration): the
+  pretrained COCO "sports ball" class of `YOLO_MODEL` at 1280 px on every second
+  frame, with panoramas tiled. One global pass then picks a consistent ball path,
+  and its ground point is mapped through the homography as if the ball were on
+  the ground.
+- **Match events** (`match_events` job, needs the current ball track, cleaned
+  trajectories and team assignments): the nearest player within 2 m controls the
+  ball. Runs of control form possession spells. Consecutive spells become passes
+  (same team, at least 3 m) or turnovers (other team). Fast ball movement
+  towards a goal mouth is a shot candidate. No xG is estimated.
+
+On held-out clips the ball tracker had track recall/precision **0.677/0.692**
+on SoccerNet broadcast clips. On the SoccerTrack 2022 panorama it had only
+**0.204/0.836**, where the ball is a few pixels wide. On two of nine clips it kept
+no ball at all. The event rules have **no ground truth** and were tested only on
+synthetic positions. Possession, passes, turnovers and shot candidates are
+indications, not validated statistics.
+
 ## Validation summary
 
 FOOTLYTICS was evaluated on broadcast and on wide fixed-camera footage. The
@@ -1684,6 +1718,7 @@ static-camera use.
 | [Production KPI experiments](docs/PRODUCTION_KPI_EXPERIMENTS.md) | Same match; one setting at a time, then the selected configuration (2560 px, stride 2, match 0.9) run once on held-out minutes 05:00–10:00 | Held-out P/R/F1/AP50 0.846/0.388/0.532/0.349; IDF1 0.124 over five minutes; median track 2.8 s; distance +29.2% against provider speed; 0 of 6 sprints found, 5 false |
 | [Unseen SoccerNet match](docs/SOCCERNET_NEW_MATCH_RESULTS.md) | AC Milan–Lazio broadcast, five-minute pilot, no ground truth or calibration | Detection, tracking and automatic teams ran without errors; median track 1.1 s (1,371 track IDs); 0.7% of tracks received a team; validates no accuracy |
 | [SoccerTrack 2022](docs/SOCCERTRACK_2022_VALIDATION.md) | Wide fixed panorama (2560 × 394 processing video), five minutes, drone and GNSS references; selected configuration with `yolo11n.pt` | Detection P/R/F1 0.690/0.383/0.492, AP50 0.283; IDF1 0.125, MOTA 0.222; position median 1.06 m against the drone (floor 0.90 m); distance +30.5% against GNSS and +24.7% against the drone; sprint F1 0 (exploratory) |
+| [Ball tracking (experimental)](docs/BALL_AND_EVENTS.md#phase-16-measured-accuracy) | Pretrained `yolo11n.pt` "sports ball", 1280 px, stride 2; SoccerNet-GSR broadcast and SoccerTrack 2022 panorama clips, split into development and held-out | Held-out track recall/precision 0.677/0.692 (broadcast) and 0.204/0.836 (panorama); two of nine clips gave no ball track; event inference unvalidated |
 | [Detector experiment](docs/DETECTOR_IMPROVEMENT_EXPERIMENT.md) | The SoccerTrack 2022 window, now a development window; `yolo11s.pt` against `yolo11n.pt`, nothing else changed | Recall 0.383 → 0.560, precision 0.690 → 0.757, AP50 0.283 → 0.450; IDF1 0.125 → 0.165; the best single track covers 10.6% of a median player's time; not confirmed on held-out data |
 
 Where a player is detected, mapped positions are metre-level. Tracks still break
@@ -1814,9 +1849,12 @@ Never present a controlled stationary QA clip as real player movement evidence.
 - CPU processing is supported but is not real time. Occlusion and identity
   switches remain; track IDs are match-specific and are not linked to named
   Player accounts. Analytics describe observed, cleaned movement/visible geometry.
-- Phases 16 and 17 are **OPTIONAL / DEFERRED**: ball tracking is outside the core
-  FYP, and possession/pass/shot inference depends on reliable ball tracking.
-  No ball/event analytics or xG is claimed.
+- Phases 16 and 17 are **experimental** and outside the validated core. The
+  pretrained ball detector misses most balls in wide panoramas (held-out track
+  recall 0.204), which is the footage that has pitch coordinates. An airborne ball
+  is mapped as if on the ground. Possession, passes, turnovers and shot
+  candidates are unvalidated rules, with no event ground truth, and no xG is
+  computed. See [docs/BALL_AND_EVENTS.md](docs/BALL_AND_EVENTS.md).
 - SQLite/WSL is validated. PostgreSQL deployment remains future work. External
   ffprobe was absent during local verification; the real OpenCV fallback works,
   while codec/container metadata remains unavailable with a warning.

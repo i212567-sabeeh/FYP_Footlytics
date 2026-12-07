@@ -1,11 +1,13 @@
 from fastapi import APIRouter, Depends, Response
 
 from app.api.auth import router as auth_router
+from app.api.ball import router as ball_router
 from app.api.calibration import router as calibration_router
 from app.api.clubs import router as clubs_router
 from app.api.coordinates import router as coordinates_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
+from app.api.match_events import router as match_events_router
 from app.api.matches import router as matches_router
 from app.api.player_analytics import router as player_analytics_router
 from app.api.players import router as players_router
@@ -45,3 +47,5 @@ api_router.include_router(trajectories_router)
 api_router.include_router(player_analytics_router)
 api_router.include_router(team_analytics_router)
 api_router.include_router(reports_router)
+api_router.include_router(ball_router)
+api_router.include_router(match_events_router)

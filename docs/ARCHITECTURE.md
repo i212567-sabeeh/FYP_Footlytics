@@ -1,8 +1,9 @@
 # FOOTLYTICS architecture
 
-The final core is Phases 1–15 plus Phase 18 integration. Phases 16 and 17 are
-**OPTIONAL / DEFERRED**. Empty placeholder modules for future ball/events are not
-implemented features. The validated runtime is a WSL2 Ubuntu CPU backend and
+The final core is Phases 1–15 plus Phase 18 integration. Phases 16 and 17 (ball
+tracking; possession, pass, turnover and shot-candidate rules) were added
+afterwards as **experimental**, opt-in jobs outside that validated core; see
+[BALL_AND_EVENTS.md](BALL_AND_EVENTS.md). The validated runtime is a WSL2 Ubuntu CPU backend and
 worker, SQLite, Redis/RQ and a React browser application. PostgreSQL portability
 is an architectural intention; a live PostgreSQL deployment has not been verified.
 
@@ -20,6 +21,15 @@ queue, worker and protected artifact storage are distinct components.
 
 [Open the separate pipeline diagram](cv-pipeline.svg). Team assignment and physical
 coordinate processing are parallel dependencies; team tactics use both.
+
+The experimental stages are not drawn in the diagram:
+
+- `ball_tracking` needs only the active video and its calibration.
+- `match_events` needs the current ball track, cleaned trajectories and effective
+  team assignments.
+
+Both publish versioned CSV bundles like the other analytics. They become stale
+when any input changes, and the reports and exports do not use them.
 
 
 The graph shows dependencies, not one synchronous HTTP call. Each long stage has
@@ -115,7 +125,8 @@ Euclidean distance to the team's centroid. Spacing is mean pairwise distance.
 Bounding area is width × depth; convex hull area requires sufficient non-collinear
 geometry. Insufficient groups retain null geometry. Summary metrics average valid
 snapshots, with separate availability counts for optional metrics. No attacking
-direction, tactical quality, possession or events are inferred.
+direction or tactical quality is inferred. Possession and events come only from
+the experimental Phase 17 job, never from these tactics.
 
 The frontend sorts/formats backend results and visualizes supplied metric values;
 it does not recompute distance, speed or tactical geometry. Reports consume the

@@ -1,7 +1,8 @@
 # FOOTLYTICS demonstration guide
 
 Core scope: Phases 1–15 plus Phase 18. Ball tracking and possession/pass/shot
-inference (Phases 16–17) are intentionally **OPTIONAL / DEFERRED**. Use the setup in
+inference (Phases 16–17) are **experimental** extras on the Analytics page's
+**Ball & Events** tab; the core demonstration does not need them. Use the setup in
 [README.md](README.md) first; this guide assumes migrations and an administrator
 already exist. Choose and retain your own password privately.
 
@@ -149,7 +150,10 @@ weaker ([README validation summary](README.md#validation-summary)):
   games, and the panoramic validations five-minute windows from two university
   matches; none establishes broad 5v5, arbitrary user-footage or full-match
   performance.
-- No ball tracking, possession, passes, shots or xG are implemented.
+- Ball tracking, possession, passes, turnovers and shot candidates are
+  experimental. The pretrained detector misses most balls in wide panoramas (held-out
+  track recall 0.204), and the event rules are unvalidated because no event ground
+  truth exists. No xG is computed ([details](docs/BALL_AND_EVENTS.md)).
 - Visible-team geometry is descriptive and does not infer tactical quality.
 
 If a stage is unavailable during the demo, show its real state and explain the

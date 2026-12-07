@@ -4,8 +4,10 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.jobs import JobStatus, JobType
+from app.schemas.ball import BallSummary
 from app.schemas.coordinates import CoordinateSummary
 from app.schemas.detection import DetectionSummary
+from app.schemas.events import EventSummary
 from app.schemas.football import ReadModel, RequestModel
 from app.schemas.player_analytics import AnalyticsSummary
 from app.schemas.reports import ReportSummary
@@ -82,6 +84,8 @@ class ProcessingJobRead(ReadModel):
     analytics_summary: AnalyticsSummary | None
     tactics_summary: TacticsSummary | None
     report_summary: ReportSummary | None
+    ball_summary: BallSummary | None = None
+    event_summary: EventSummary | None = None
     created_at: datetime
     updated_at: datetime
     # Present only for queued or running jobs.

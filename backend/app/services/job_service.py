@@ -24,6 +24,7 @@ from app.services.coordinate_inputs import current_mapping_inputs
 from app.services.coordinate_service import current_coordinates
 from app.services.detection_inputs import current_calibration, snapshot
 from app.services.domain_common import DomainError, page_results
+from app.services.event_inputs import current_event_inputs
 from app.services.match_service import get_match
 from app.services.report_inputs import capture_inputs
 from app.services.result_inputs import current_result
@@ -35,6 +36,12 @@ from app.workers.queue import JobQueue
 
 logger = logging.getLogger(__name__)
 
+# Jobs that read the active video's frames and snapshot its calibration.
+CALIBRATED_VIDEO_JOBS = (
+    JobType.PLAYER_DETECTION,
+    JobType.PLAYER_TRACKING,
+    JobType.BALL_TRACKING,
+)
 ACTIVE_JOB_CONFLICT = (
     "A processing job is already queued or running. If it is stuck, cancel it "
     "from the processing pipeline first."
@@ -165,6 +172,10 @@ def _enqueue(session: Session, job: ProcessingJob, queue: JobQueue) -> Processin
             )
         elif job.job_type == JobType.MATCH_REPORT:
             queue.enqueue_match_report(job_id, attempt, rq_id)
+        elif job.job_type == JobType.BALL_TRACKING:
+            queue.enqueue_ball_tracking(job_id, attempt, rq_id, video_seconds=seconds)
+        elif job.job_type == JobType.MATCH_EVENTS:
+            queue.enqueue_match_events(job_id, attempt, rq_id, video_seconds=seconds)
         else:
             queue.enqueue_video_preparation(job_id, attempt, rq_id)
     except Exception:
@@ -272,7 +283,7 @@ def _create_job(
         raise DomainError(409, ACTIVE_JOB_CONFLICT)
     calibration = (
         snapshot(current_calibration(session, match, video))
-        if job_type in (JobType.PLAYER_DETECTION, JobType.PLAYER_TRACKING)
+        if job_type in CALIBRATED_VIDEO_JOBS
         else None
     )
     detections = None
@@ -282,6 +293,7 @@ def _create_job(
     trajectories = None
     assignments = None
     report = None
+    ball = None
     if job_type == JobType.PLAYER_TRACKING:
         assert settings is not None and calibration is not None
         _, detections = current_detection(session, match, video, calibration, settings)
@@ -309,6 +321,12 @@ def _create_job(
     if job_type == JobType.MATCH_REPORT:
         assert settings is not None
         report = capture_inputs(session, user, match_id, settings).snapshot
+    if job_type == JobType.MATCH_EVENTS:
+        assert settings is not None
+        inputs = current_event_inputs(session, match, settings)
+        ball = inputs.ball.version
+        trajectories = inputs.trajectories.version
+        assignments = inputs.assignment_version
     job = ProcessingJob(
         match_id=match_id,
         video_id=video.id,
@@ -321,6 +339,7 @@ def _create_job(
         trajectory_snapshot=trajectories,
         assignment_snapshot=assignments,
         report_snapshot=report,
+        ball_snapshot=ball,
         status=JobStatus.QUEUED,
         progress_percent=0,
         current_stage="queued",
@@ -389,6 +408,18 @@ def create_match_report(
     return _create_job(session, user, match_id, queue, JobType.MATCH_REPORT, settings)
 
 
+def create_ball_tracking(
+    session: Session, user: User, match_id: int, queue: JobQueue
+) -> ProcessingJob:
+    return _create_job(session, user, match_id, queue, JobType.BALL_TRACKING)
+
+
+def create_match_events(
+    session: Session, user: User, match_id: int, queue: JobQueue, settings: Settings
+) -> ProcessingJob:
+    return _create_job(session, user, match_id, queue, JobType.MATCH_EVENTS, settings)
+
+
 def retry_job(
     session: Session, user: User, job_id: int, queue: JobQueue, settings: Settings
 ) -> ProcessingJob:
@@ -413,7 +444,7 @@ def retry_job(
             JobStatus.COMPLETED_WITH_WARNINGS,
         ):
             raise DomainError(409, "The current video is already prepared.")
-    if job.job_type in (JobType.PLAYER_DETECTION, JobType.PLAYER_TRACKING):
+    if job.job_type in CALIBRATED_VIDEO_JOBS:
         job.calibration_snapshot = snapshot(current_calibration(session, match, video))
     if job.job_type == JobType.PLAYER_TRACKING:
         _, job.detection_snapshot = current_detection(
@@ -440,6 +471,11 @@ def retry_job(
         job.assignment_snapshot = inputs.assignment_version
     if job.job_type == JobType.MATCH_REPORT:
         job.report_snapshot = capture_inputs(session, user, match_id, settings).snapshot
+    if job.job_type == JobType.MATCH_EVENTS:
+        inputs = current_event_inputs(session, match, settings)
+        job.ball_snapshot = inputs.ball.version
+        job.trajectory_snapshot = inputs.trajectories.version
+        job.assignment_snapshot = inputs.assignment_version
     # The row is reset for the next attempt; keep the replaced outcome on record.
     session.add(
         ProcessingJobEvent(
@@ -465,6 +501,8 @@ def retry_job(
     job.analytics_summary = None
     job.tactics_summary = None
     job.report_summary = None
+    job.ball_summary = None
+    job.event_summary = None
     job.artifact_relative_path = None
     job.status = JobStatus.QUEUED
     job.current_stage = "queued"

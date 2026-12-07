@@ -6,6 +6,7 @@ import { AnalyticsJobs } from '../features/analytics/AnalyticsJobs'
 import { AnalyticsOverview } from '../features/analytics/AnalyticsOverview'
 import { AnalyticsTabs, type AnalyticsTab } from '../features/analytics/AnalyticsTabs'
 import { AssignmentsPanel } from '../features/analytics/AssignmentsPanel'
+import { BallEventsPanel } from '../features/analytics/BallEventsPanel'
 import { HeatmapPanel } from '../features/analytics/HeatmapPanel'
 import { PlayersPanel, type PlayerSort } from '../features/analytics/PlayersPanel'
 import { TeamTacticsPanel } from '../features/analytics/TeamTacticsPanel'
@@ -37,6 +38,8 @@ function AnalyticsContent({ match, video, jobs }: { match: FootballMatch; video:
   const playerVersion = `${base}:${jobVersion(jobs, [...UPSTREAM, 'player_analytics'])}`
   const tacticalVersion = `${base}:${jobVersion(jobs, [...UPSTREAM, 'team_classification', 'team_tactical_analytics'])}`
   const assignmentVersion = `${base}:${jobVersion(jobs, ['player_detection', 'player_tracking', 'team_classification'])}`
+  const ballVersion = `${base}:${jobVersion(jobs, ['ball_tracking'])}`
+  const eventsVersion = `${base}:${jobVersion(jobs, [...UPSTREAM, 'team_classification', 'ball_tracking', 'match_events'])}`
   const players = usePlayerAnalytics(match.id, playerVersion, offset)
   const tactics = useTeamAnalytics(match.id, tacticalVersion)
   const assignments = useAssignments(match.id, assignmentVersion)
@@ -46,6 +49,7 @@ function AnalyticsContent({ match, video, jobs }: { match: FootballMatch; video:
   const currentPlayers = players.isSuccess && !players.isFetching ? players.data : undefined
   const currentTactics = tactics.isSuccess && !tactics.isFetching ? tactics.data : undefined
   const trajectoryReady = trajectories.isSuccess && !trajectories.isFetching && trajectories.data.video_id === video.id
+  const assignmentsReady = !!currentAssignments && (currentAssignments.length > 0 || trajectories.data?.unique_tracks === 0)
 
   useEffect(() => {
     // A tab chosen far down a long section opens at the start of the new section.
@@ -66,9 +70,11 @@ function AnalyticsContent({ match, video, jobs }: { match: FootballMatch; video:
       {tab === 'heatmap' && <HeatmapPanel key={selected ?? 'none'} matchId={match.id} version={playerVersion} selected={selected} assignments={currentAssignments} onSelect={setSelected} />}
       {tab === 'tactics' && <TeamTacticsPanel matchId={match.id} version={tacticalVersion} query={tactics} assignmentsChanged={assignmentsChanged} />}
       {tab === 'assignments' && <AssignmentsPanel matchId={match.id} query={assignments} canManage={canManage} onChanged={() => setAssignmentsChanged(true)} />}
+      {tab === 'ball' && <BallEventsPanel matchId={match.id} jobs={jobs} canManage={canManage} trajectoriesReady={trajectoryReady} assignmentsReady={assignmentsReady}
+        ballVersion={ballVersion} eventsVersion={eventsVersion} />}
       {(tab === 'overview' || tab === 'tactics' || tab === 'players') && <AnalyticsJobs matchId={match.id} jobs={jobs} canManage={canManage}
         outputs={{ player_analytics: availabilityOf(players), team_tactical_analytics: availabilityOf(tactics) }}
-        trajectoriesReady={trajectoryReady} assignmentsReady={!!currentAssignments && (currentAssignments.length > 0 || trajectories.data?.unique_tracks === 0)} />}
+        trajectoriesReady={trajectoryReady} assignmentsReady={assignmentsReady} />}
       {tab === 'overview' && <ReportsPanel matchId={match.id} version={`${match.updated_at}:${playerVersion}:${tacticalVersion}:${assignmentVersion}`} jobs={jobs}
         canManage={canManage} playersReady={!!currentPlayers} teamsReady={!!currentTactics} />}
     </div>

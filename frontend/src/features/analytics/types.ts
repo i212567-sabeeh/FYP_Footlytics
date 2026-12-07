@@ -199,3 +199,134 @@ export interface TrajectoryResult {
   coordinate_unit: 'metres'
   artifact_format: 'csv'
 }
+
+// Experimental Phase 16/17 contracts. The ball is assumed on the ground when
+// mapped to the pitch; events are unvalidated heuristics over that track.
+export interface BallSummary {
+  processed_frames: number
+  decoded_frames: number
+  frame_stride: number
+  frame_width: number
+  frame_height: number
+  candidate_frames: number
+  total_candidates: number
+  detected_frames: number
+  interpolated_frames: number
+  missing_frames: number
+  segments: number
+  mapped_frames: number
+  inside_frames: number
+  timestamp_fallback_frames: number
+  coverage: number
+  tiles_per_frame: number
+  model: string
+  device: string
+  inference_image_size: number
+  confidence_threshold: number
+  max_candidates_per_frame: number
+  max_speed_px_per_second: number
+  jitter_px: number
+  max_gap_seconds: number
+  restart_penalty: number
+  min_segment_detections: number
+  calibration_id: number
+  calibration_updated_at: string
+  pitch_length_metres: number
+  pitch_width_metres: number
+  boundary_tolerance_metres: number
+  ground_assumption: 'ball_on_ground'
+  validation: 'experimental'
+  artifact_format: 'csv_bundle'
+}
+
+export interface BallResult {
+  match_id: number
+  video_id: number
+  job_id: number
+  summary: BallSummary
+}
+
+export type MatchEventType = 'pass' | 'turnover' | 'shot'
+
+export interface MatchEvent {
+  event_id: number
+  event_type: MatchEventType
+  /** The passer's, shooter's or losing team. */
+  team: TacticalTeam
+  from_track_id: number
+  /** Receiver (pass) or winner (turnover); null for shots. */
+  to_track_id: number | null
+  to_team: TacticalTeam | null
+  start_frame: number
+  end_frame: number
+  start_seconds: number
+  end_seconds: number
+  start_x: number
+  start_y: number
+  end_x: number
+  end_y: number
+  distance_metres: number
+  /** Share of the sampled frames in between that had a ball position. */
+  ball_observed_share: number
+  ball_speed_mps: number | null
+  target_goal: 'x_min' | 'x_max' | null
+  goal_distance_metres: number | null
+}
+
+export interface TeamEvents {
+  team: TacticalTeam
+  spells: number
+  control_seconds: number
+  possession_seconds: number
+  /** Of the attributed time; null when no time was attributed. */
+  possession_share: number | null
+  passes: number
+  turnovers_lost: number
+  turnovers_won: number
+  shots: number
+}
+
+export interface EventSummary {
+  ball_job_id: number
+  ball_attempt: number
+  trajectory_job_id: number
+  trajectory_attempt: number
+  analysed_frames: number
+  no_ball_frames: number
+  out_of_play_frames: number
+  unsynced_frames: number
+  loose_frames: number
+  contested_frames: number
+  unattributed_frames: number
+  controlled_frames: number
+  spells: number
+  passes: number
+  turnovers: number
+  shots: number
+  analysed_seconds: number
+  attributed_seconds: number
+  possession_coverage: number
+  control_radius_metres: number
+  contest_margin_metres: number
+  min_control_frames: number
+  max_spell_gap_seconds: number
+  max_link_seconds: number
+  min_pass_distance_metres: number
+  shot_min_speed_mps: number
+  shot_max_distance_metres: number
+  shot_window_seconds: number
+  goal_margin_metres: number
+  sync_tolerance_seconds: number
+  pitch_length_metres: number
+  pitch_width_metres: number
+  validation: 'experimental_unvalidated'
+  artifact_format: 'csv_bundle'
+}
+
+export interface EventsResult {
+  match_id: number
+  video_id: number
+  job_id: number
+  summary: EventSummary
+  teams: TeamEvents[]
+}

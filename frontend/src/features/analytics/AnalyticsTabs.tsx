@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react'
-import { Activity, Flame, LayoutDashboard, Network, Tags } from 'lucide-react'
+import { Activity, CircleDot, Flame, LayoutDashboard, Network, Tags } from 'lucide-react'
 
 const ANALYTICS_TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -7,6 +7,7 @@ const ANALYTICS_TABS = [
   { key: 'tactics', label: 'Team Tactics', icon: Network },
   { key: 'heatmap', label: 'Heatmap', icon: Flame },
   { key: 'assignments', label: 'Team Assignments', icon: Tags },
+  { key: 'ball', label: 'Ball & Events', icon: CircleDot },
 ] as const
 export type AnalyticsTab = typeof ANALYTICS_TABS[number]['key']
 

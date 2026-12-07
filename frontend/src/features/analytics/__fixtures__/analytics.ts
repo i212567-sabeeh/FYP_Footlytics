@@ -2,7 +2,8 @@
 import type { User } from '../../auth/types'
 import type { FootballMatch } from '../../football/types'
 import type { MatchVideo, ProcessingJob } from '../../media/types'
-import type { PlayerAnalytics, TeamAnalytics, TeamAssignment, TeamSnapshot, TrackCoverageSummary, TrackHeatmap, TrajectoryResult } from '../types'
+import type { BallResult, EventsResult, MatchEvent, PlayerAnalytics, TeamAnalytics, TeamAssignment, TeamSnapshot, TrackCoverageSummary, TrackHeatmap,
+  TrajectoryResult } from '../types'
 
 export const date = '2026-10-04T12:00:00Z'
 export const user: User = { id: 1, email: 'analytics@example.com', full_name: 'Analytics Coach', roles: ['coach'], is_active: true, created_at: date, updated_at: date }
@@ -87,3 +88,31 @@ export const trajectories: TrajectoryResult = { job_id: 10, job_updated_at: date
   first_frame: 0, last_frame: 2400, coordinate_job_id: 9, coordinate_attempt: 0, max_plausible_speed_mps: 12,
   max_gap_seconds: 2, smoothing_window: 3, smoothing_max_shift_metres: 0.5,
   interpolation_policy: 'none_preserve_gaps', method: 'neighbor_filter_time_residual_median_v1', coordinate_unit: 'metres', artifact_format: 'csv' }
+// Experimental ball and event results: 102 of 150 sampled frames located (68 %).
+export const ball: BallResult = { match_id: 1, video_id: 2, job_id: 14, summary: {
+  processed_frames: 150, decoded_frames: 300, frame_stride: 2, frame_width: 1920, frame_height: 1080, candidate_frames: 110, total_candidates: 160,
+  detected_frames: 96, interpolated_frames: 6, missing_frames: 48, segments: 5, mapped_frames: 100, inside_frames: 97, timestamp_fallback_frames: 0,
+  coverage: 0.68, tiles_per_frame: 1, model: 'yolo11n.pt', device: 'cpu', inference_image_size: 1280, confidence_threshold: 0.1,
+  max_candidates_per_frame: 5, max_speed_px_per_second: 1920, jitter_px: 10, max_gap_seconds: 1, restart_penalty: 2, min_segment_detections: 3,
+  calibration_id: 1, calibration_updated_at: date, pitch_length_metres: 40, pitch_width_metres: 20, boundary_tolerance_metres: 1,
+  ground_assumption: 'ball_on_ground', validation: 'experimental', artifact_format: 'csv_bundle' } }
+export const events: EventsResult = { match_id: 1, video_id: 2, job_id: 15, summary: {
+  ball_job_id: 14, ball_attempt: 0, trajectory_job_id: 10, trajectory_attempt: 0, analysed_frames: 150, no_ball_frames: 48, out_of_play_frames: 2,
+  unsynced_frames: 0, loose_frames: 40, contested_frames: 5, unattributed_frames: 5, controlled_frames: 50, spells: 6, passes: 2, turnovers: 2, shots: 1,
+  analysed_seconds: 12, attributed_seconds: 9, possession_coverage: 0.75, control_radius_metres: 2, contest_margin_metres: 0.5, min_control_frames: 2,
+  max_spell_gap_seconds: 1, max_link_seconds: 5, min_pass_distance_metres: 3, shot_min_speed_mps: 15, shot_max_distance_metres: 30,
+  shot_window_seconds: 0.5, goal_margin_metres: 2, sync_tolerance_seconds: 0.1, pitch_length_metres: 40, pitch_width_metres: 20,
+  validation: 'experimental_unvalidated', artifact_format: 'csv_bundle' },
+  teams: [
+    { team: 'team_a', spells: 4, control_seconds: 2.4, possession_seconds: 6, possession_share: 6 / 9, passes: 2, turnovers_lost: 1, turnovers_won: 1, shots: 1 },
+    { team: 'team_b', spells: 2, control_seconds: 1.6, possession_seconds: 3, possession_share: 3 / 9, passes: 0, turnovers_lost: 1, turnovers_won: 1, shots: 0 },
+  ] }
+const event: MatchEvent = { event_id: 0, event_type: 'pass', team: 'team_a', from_track_id: 3, to_track_id: 5, to_team: 'team_a',
+  start_frame: 10, end_frame: 20, start_seconds: 0.4, end_seconds: 0.8, start_x: 10, start_y: 10, end_x: 20, end_y: 12,
+  distance_metres: 10.2, ball_observed_share: 0.8, ball_speed_mps: null, target_goal: null, goal_distance_metres: null }
+export const eventItems: MatchEvent[] = [event,
+  { ...event, event_id: 1, event_type: 'turnover', from_track_id: 5, to_track_id: 17, to_team: 'team_b', start_frame: 40, end_frame: 50,
+    start_seconds: 1.6, end_seconds: 2, distance_metres: 4.5, ball_observed_share: 1 },
+  { ...event, event_id: 2, event_type: 'shot', to_track_id: null, to_team: null, start_frame: 250, end_frame: 262, start_seconds: 65.43,
+    end_seconds: 65.9, start_x: 30, end_x: 38, end_y: 10, distance_metres: 8, ball_observed_share: 1, ball_speed_mps: 18.3, target_goal: 'x_max',
+    goal_distance_metres: 10 }]

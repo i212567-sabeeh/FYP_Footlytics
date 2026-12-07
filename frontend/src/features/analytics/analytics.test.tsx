@@ -22,7 +22,7 @@ const page = <T,>(items: T[], url: URL, defaultLimit = 25) => {
 }
 let state: {
   role: Role; matchStatus: number; missingPlayers: boolean; missingTactics: boolean; missingTrajectories: boolean
-  assignments: TeamAssignment[]; jobs: ProcessingJob[]; stale: boolean
+  assignments: TeamAssignment[]; jobs: ProcessingJob[]; stale: boolean; missingBall: boolean
 }
 async function defaultApi(input: RequestInfo | URL, options?: RequestInit): Promise<Response> {
   const url = new URL(String(input), 'http://localhost'), path = url.pathname
@@ -50,6 +50,15 @@ async function defaultApi(input: RequestInfo | URL, options?: RequestInit): Prom
     ? json({ detail: 'Team analytics are stale after team assignments changed.' }, 409)
     : state.missingTactics ? json({ detail: 'Generate team tactical analytics first.' }, 409) : json(fixture.tactics)
   if (path.endsWith('/series')) return json(page(path.includes('team_a') ? fixture.seriesA : fixture.seriesB, url, 100))
+  if (path === '/api/matches/1/ball') return state.missingBall
+    ? json({ detail: 'No ball tracking results are available yet.' }, 409) : json(fixture.ball)
+  if (path.startsWith('/api/matches/1/events')) {
+    // Events need the current ball track and assignments, like the backend.
+    if (state.missingBall) return json({ detail: 'No ball tracking results are available yet.' }, 409)
+    if (state.stale) return json({ detail: 'Match events are stale. Infer them again from the current ball track, trajectories and team assignments.' }, 409)
+    const type = url.searchParams.get('event_type')
+    return path.endsWith('/items') ? json(page(fixture.eventItems.filter((event) => !type || event.event_type === type), url)) : json(fixture.events)
+  }
   if (options?.method === 'PATCH' && /\/tracks\/\d+\/team$/.test(path)) {
     const trackId = Number(path.split('/').at(-2))
     const { team } = JSON.parse(String(options.body)) as { team: TrackTeam | null }
@@ -59,7 +68,8 @@ async function defaultApi(input: RequestInfo | URL, options?: RequestInit): Prom
     return json(state.assignments.find((row) => row.track_id === trackId))
   }
   if (options?.method === 'POST' && path.includes('/jobs/')) {
-    const job: ProcessingJob = { ...fixture.job, id: 13, job_type: path.endsWith('team-tactical-analytics') ? 'team_tactical_analytics' : 'player_analytics',
+    const kind = path.split('/').at(-1)?.replaceAll('-', '_')
+    const job: ProcessingJob = { ...fixture.job, id: 13, job_type: (['team_tactical_analytics', 'ball_tracking', 'match_events'] as const).find((type) => type === kind) ?? 'player_analytics',
       status: 'queued', progress_percent: 0, current_stage: 'queued' }
     state.jobs = [job, ...state.jobs]
     return json(job, 202)
@@ -85,7 +95,7 @@ function expectMetric(region: ReturnType<typeof within>, label: string, value: s
 beforeAll(async () => { await import('../../pages/AnalyticsPage') })
 beforeEach(() => {
   state = { role: 'coach', matchStatus: 200, missingPlayers: false, missingTactics: false, missingTrajectories: false,
-    assignments: structuredClone(fixture.assignments), jobs: [fixture.job, { ...fixture.job, id: 12, job_type: 'team_tactical_analytics' }], stale: false }
+    assignments: structuredClone(fixture.assignments), jobs: [fixture.job, { ...fixture.job, id: 12, job_type: 'team_tactical_analytics' }], stale: false, missingBall: false }
   setAccessToken(null)
   fetchMock.mockReset().mockImplementation(defaultApi)
   vi.stubGlobal('fetch', fetchMock)
@@ -137,7 +147,7 @@ describe('analytics routing and authorization', () => {
     expect(screen.getByRole('tab', { name: 'Tracks' })).toHaveFocus()
     expect(screen.getByRole('tab', { name: 'Tracks' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Tracks' }), { key: 'End' })
-    expect(screen.getByRole('tab', { name: 'Team Assignments' })).toHaveFocus()
+    expect(screen.getByRole('tab', { name: 'Ball & Events' })).toHaveFocus()
   })
   it('clears analytics on session expiry', async () => {
     const clear = vi.spyOn(QueryClient.prototype, 'clear')
@@ -592,12 +602,12 @@ describe('analytics workspace', () => {
     renderPage()
     const first = await screen.findByRole('tab', { name: 'Overview' })
     first.focus(); fireEvent.keyDown(first, { key: 'ArrowLeft' })
-    const last = screen.getByRole('tab', { name: 'Team Assignments' })
+    const last = screen.getByRole('tab', { name: 'Ball & Events' })
     expect(last).toHaveFocus(); expect(last).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tabpanel')).toHaveAttribute('id', last.getAttribute('aria-controls'))
     fireEvent.keyDown(last, { key: 'ArrowRight' })
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveFocus()
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Tracks', 'Team Tactics', 'Heatmap', 'Team Assignments'])
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Tracks', 'Team Tactics', 'Heatmap', 'Team Assignments', 'Ball & Events'])
   })
   it('keeps the dashboard mounted and reports a failed background refresh inline', async () => {
     renderPage(); await openTab('Tracks')
@@ -634,6 +644,105 @@ describe('analytics workspace', () => {
     expect(card.getByText('Job #11 · 100% · Retries: 2')).toBeVisible()
     expect(card.getByText('Short fragments were excluded.')).toBeVisible()
     expect(await card.findByText('Needs regeneration')).toBeVisible()
+  })
+})
+
+describe('experimental ball tracking and match events', () => {
+  const EVENTS_TABLE = 'Experimental inferred events in time order'
+  /** The value of a metric whose label also names a table row or filter option. */
+  const term = (region: ReturnType<typeof within>, label: string) => region.getAllByText(label).find((element: HTMLElement) => element.tagName === 'DT')?.nextElementSibling
+  it('loads only on its tab and shows backend ball, possession and event values as experimental', async () => {
+    renderPage()
+    await waitFor(() => expectMetric(panel('Analysis overview'), 'Analyzed tracks', '2'))
+    expect(requests(/\/(ball|events)(\/|\?|$)/)).toHaveLength(0)
+    await openTab('Ball & Events')
+    expect(await screen.findByRole('heading', { name: 'Ball and events (experimental)' })).toBeVisible()
+    expect(screen.getByText(/have not been checked against recorded match events/)).toBeVisible()
+    const ball = panel('Ball track')
+    await waitFor(() => expectMetric(ball, 'Ball located', '68.0%'))
+    expect(ball.getByText('102 of 150 sampled frames.')).toBeVisible()
+    expectMetric(ball, 'On the pitch', '97')
+    expect(ball.getByText('yolo11n.pt at 1280 px')).toBeVisible()
+    const events = panel('Possession and events')
+    await waitFor(() => expect(term(events, 'Possession coverage')).toHaveTextContent('75.0%'))
+    expect(term(events, 'Passes')).toHaveTextContent('2')
+    expect(term(events, 'Shot candidates')).toHaveTextContent('1')
+    expect(term(events, 'Controlled')).toHaveTextContent('50 · 33.3%')
+    expect(events.getByText('Team A 66.7%')).toBeVisible()
+    const teams = within(events.getByRole('table', { name: 'Experimental possession and event counts by team' }))
+    expect(teams.getByRole('row', { name: /Turnovers won/ })).toHaveTextContent('Turnovers won11')
+    const rows = within(await screen.findByRole('table', { name: EVENTS_TABLE })).getAllByRole('row').slice(1)
+    expect(rows.map((row) => within(row).getByRole('rowheader').textContent)).toEqual(['0:00.4', '0:01.6', '1:05.4'])
+    expect(within(rows[0]!).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Pass', 'Team A', 'Track 3', 'Track 5', '10.2 m', '80.0%', '—Not applicable'])
+    expect(within(rows[1]!).getAllByRole('cell')[3]).toHaveTextContent('Track 17Team B')
+    expect(within(rows[2]!).getAllByRole('cell').at(-1)).toHaveTextContent('18.3 m/s, 10.0 m from goal')
+    expect(requests(/\/events\/items\?/).map(([url]) => new URL(String(url), 'http://localhost').searchParams.has('event_type'))).toEqual([false])
+  })
+  it('filters inferred events by type through the API and says when none were inferred', async () => {
+    fetchMock.mockImplementation((input, options) => String(input).includes('event_type=turnover')
+      ? Promise.resolve(json({ items: [], total: 0, offset: 0, limit: 25 })) : defaultApi(input, options))
+    renderPage(); await openTab('Ball & Events')
+    await screen.findByRole('table', { name: EVENTS_TABLE })
+    fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'shot' } })
+    await waitFor(() => expect(within(screen.getByRole('table', { name: EVENTS_TABLE })).getAllByRole('row')).toHaveLength(2))
+    expect(screen.getByRole('table', { name: EVENTS_TABLE })).toHaveTextContent('Shot candidate')
+    expect(requests(/event_type=shot/)).toHaveLength(1)
+    fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'turnover' } })
+    expect(await screen.findByText('No turnovers were inferred in this result.')).toBeVisible()
+  })
+  it('rejects an event page when a different events publication appears during loading', async () => {
+    let summaries = 0
+    fetchMock.mockImplementation((input, options) => String(input).endsWith('/events')
+      ? Promise.resolve(json({ ...fixture.events, job_id: ++summaries === 1 ? 15 : 99 })) : defaultApi(input, options))
+    renderPage(); await openTab('Ball & Events')
+    expect(await screen.findByText('Match events changed. Refresh analytics to load the current result.')).toBeVisible()
+    expect(screen.queryByRole('table', { name: EVENTS_TABLE })).not.toBeInTheDocument()
+  })
+  it('keeps missing results unavailable and explains what match events need', async () => {
+    state.missingBall = true; state.assignments = []
+    renderPage(); await openTab('Ball & Events')
+    expect(await screen.findByText('Ball tracking results have not been generated yet.')).toBeVisible()
+    expect(await screen.findByText('Match events have not been generated yet.')).toBeVisible()
+    expect(screen.queryByText('Ball located')).not.toBeInTheDocument()
+    expect(await screen.findByText('Match events need a current ball track and current team assignments.')).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Track the Ball' })).toBeEnabled())
+    expect(screen.getByRole('button', { name: 'Infer Match Events' })).toBeDisabled()
+    expect(within(screen.getByRole('article', { name: 'Ball tracking (experimental) processing' })).getByText('Not generated')).toBeVisible()
+  })
+  it.each([['Track the Ball', 'ball-tracking'], ['Infer Match Events', 'match-events']] as const)('explicitly queues %s and prevents overlapping jobs', async (label, endpoint) => {
+    renderPage(); await openTab('Ball & Events')
+    const button = await screen.findByRole('button', { name: label })
+    await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button)
+    await waitFor(() => expect(requests(new RegExp(`/jobs/${endpoint}$`))).toHaveLength(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Track the Ball' })).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Infer Match Events' })).toBeDisabled()
+  })
+  it('shows a failed ball-tracking job and retries it through the job API', async () => {
+    state.jobs = [{ ...fixture.job, id: 21, job_type: 'ball_tracking', status: 'failed', error_message: 'The ball detector could not be loaded.' }, ...state.jobs]
+    renderPage(); await openTab('Ball & Events')
+    const card = within(await screen.findByRole('article', { name: 'Ball tracking (experimental) processing' }))
+    expect(card.getByText('The ball detector could not be loaded.')).toBeVisible()
+    const retry = card.getByRole('button', { name: 'Retry Ball tracking (experimental) job 21' })
+    await waitFor(() => expect(retry).toBeEnabled()); fireEvent.click(retry)
+    await waitFor(() => expect(requests(/\/jobs\/21\/retry$/)).toHaveLength(1))
+  })
+  it('asks for match events to be regenerated after a team assignment changes', async () => {
+    renderPage(); await openTab('Ball & Events')
+    await screen.findByRole('table', { name: EVENTS_TABLE })
+    await openTab('Team Assignments')
+    fireEvent.change(await screen.findByLabelText('Override Track 3'), { target: { value: 'team_b' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Track 3 override' }))
+    await screen.findByText('Saved Track 3 assignment. Effective team: Team B.')
+    await openTab('Ball & Events')
+    expect(await screen.findByText('Match events need to be regenerated.')).toBeVisible()
+    expect(screen.queryByRole('table', { name: EVENTS_TABLE })).not.toBeInTheDocument()
+    await waitFor(() => expectMetric(panel('Ball track'), 'Ball located', '68.0%'))
+  })
+  it('gives Club Management read-only ball and event results', async () => {
+    state.role = 'club_management'; renderPage(); await openTab('Ball & Events')
+    expect(await screen.findByText(/Read-only results/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Track the Ball' })).not.toBeInTheDocument()
+    await waitFor(() => expectMetric(panel('Ball track'), 'Ball located', '68.0%'))
   })
 })
 

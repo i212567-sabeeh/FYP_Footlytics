@@ -2,10 +2,11 @@
 
 Phases 1–15 are complete; the dashboard, PDF reports and CSV exports present saved analytics.
 **Phase 5 — COMPLETE. Phase 6 — COMPLETE. Phase 7 — COMPLETE. Phase 8 — COMPLETE. Phase 9 — COMPLETE. Phase 10 — COMPLETE. Phase 11 — COMPLETE. Phase 12 — COMPLETE. Phase 13 — COMPLETE. Phase 14 — COMPLETE.**
-**Phase 15 — COMPLETE. Phases 16 and 17 — OPTIONAL / DEFERRED. Phase 18 — COMPLETE.**
+**Phase 15 — COMPLETE. Phase 18 — COMPLETE. Phases 16 and 17 — EXPERIMENTAL (added 2026-12-07).**
 Phase 15 includes real evaluation on three SoccerNet source games. The final core
-scope is Phases 1–15 plus Phase 18 integration and release verification. Ball and
-ball-event features are intentionally deferred, not failed.
+scope is Phases 1–15 plus Phase 18 integration and release verification. Ball
+tracking and ball events were added afterwards as experimental, opt-in jobs
+outside that validated core; see Phases 16 and 17 below.
 Complete each phase's acceptance checks before treating
 its outputs as available. Keep changes small enough to explain during the viva.
 
@@ -534,15 +535,55 @@ its outputs as available. Keep changes small enough to explain during the viva.
 
 ## Phase 16 — Optional ball detection/tracking
 
-**Status: OPTIONAL / DEFERRED.** Pretrained ball detection/tracking is not required
-for the core FYP and was intentionally excluded from the final scope. No ball
-model, tracking stage or ball-dependent output is claimed.
+**Status: EXPERIMENTAL (2026-12-07).** It was deferred at the Phase 18 release and
+added afterwards outside the validated core. Details:
+[docs/BALL_AND_EVENTS.md](docs/BALL_AND_EVENTS.md).
+
+- **Implemented:**
+  - A `ball_tracking` job on the active video and saved calibration. It runs the
+    pretrained COCO "sports ball" class of `YOLO_MODEL` at 1280 px on every
+    second frame, with auto-tiling of panoramas.
+  - A global path-selection tracker with short-gap interpolation.
+  - A ground-point homography mapping with an `unmapped` status beyond the
+    horizon.
+  - A versioned CSV bundle, read endpoints, and the experimental **Ball & Events**
+    tab.
+  - Migration `0017_ball_and_events`, which is additive.
+- **Evaluation:** labelled balls on SoccerNet-GSR broadcast clips and SoccerTrack
+  2022 panorama clips, split into development and held-out before any run.
+  - Tracker settings were chosen by a sweep on development clips only.
+  - Held-out track recall/precision: 0.677/0.692 on broadcast, 0.204/0.836 on the
+    panorama.
+  - On two of nine clips no ball was tracked.
+  - The adopted settings lowered panorama held-out precision from 0.925 to
+    0.836.
+- **Limits:**
+  - Ball pitch-position error is not measured.
+  - An airborne ball is mapped as if on the ground.
+  - The CPU needs about 1.6 s per panorama frame.
+  - Both jobs ran end to end only on the 50-frame still-image QA match, where
+    no ball was found. They have not run on real moving footage.
 
 ## Phase 17 — Optional possession/pass/shot inference
 
-**Status: OPTIONAL / DEFERRED.** This depends on sufficiently reliable Phase 16
-ball tracking and is outside the validated final core scope. Possession, passes,
-shots and xG are not implemented or inferred.
+**Status: EXPERIMENTAL, UNVALIDATED (2026-12-07).** No event ground truth exists
+for this footage, so these are documented rules, not tuned or validated
+statistics.
+
+- **Implemented:** a `match_events` job on the current ball track, cleaned
+  trajectories and effective team assignments.
+  - Each sampled ball frame gets one control state from the nearest players
+    within 2 m.
+  - Spells are runs of one player's control. Possession time follows the last
+    spell.
+  - Consecutive spells become passes (same team, at least 3 m) or turnovers.
+  - Fast ball movement towards a goal mouth is a shot candidate. No xG is
+    estimated.
+  - Results are served through summary, event and spell endpoints and shown on
+    the Ball & Events tab. They are stale after any input change.
+- **Verified:** unit tests on synthetic positions for every rule, and job tests
+  for staleness, retry, roles and storage. No real-footage event check is
+  possible without labelled events.
 
 ## Phase 18 — Final integration testing and documentation
 

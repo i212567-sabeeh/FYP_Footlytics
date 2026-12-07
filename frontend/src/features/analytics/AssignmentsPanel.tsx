@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { apiRequest } from '../../api/client'
 import { Pager } from '../football/ui'
 import { reportKey } from '../reports/api'
-import { assignmentsKey, tacticsKey } from './api'
+import { assignmentsKey, eventsKey, tacticsKey } from './api'
 import { TeamColorsPanel } from './TeamColorsPanel'
 import { metric } from './format'
 import { assignmentCounts, TEAM_TONES } from './results'
@@ -46,10 +46,12 @@ export function AssignmentsPanel({ matchId, query, canManage, onChanged }: {
     onSuccess: () => {
       onChanged()
       // Reset discards old tactics immediately, including in-flight series pages.
-      // Physical analytics deliberately use a different query prefix.
+      // Physical analytics deliberately use a different query prefix. Match events
+      // depend on the assignments too.
       return Promise.all([
         client.resetQueries({ queryKey: assignmentsKey(matchId) }),
         client.resetQueries({ queryKey: tacticsKey(matchId) }),
+        client.resetQueries({ queryKey: eventsKey(matchId) }),
         client.resetQueries({ queryKey: reportKey(matchId) }),
       ])
     },

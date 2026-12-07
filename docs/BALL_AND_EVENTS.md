@@ -1,0 +1,289 @@
+# Ball tracking and match events (Phases 16–17, experimental)
+
+Added on 2026-12-07, after the core scope (Phases 1–15 and 18). Both stages are
+opt-in jobs on the Analytics page's **Ball & Events** tab. Neither changes an
+existing result, and the PDF report and CSV exports do not include them.
+
+- **Phase 16, ball tracking**, was measured against labelled balls on
+  development and held-out clips (below). It works reasonably on broadcast
+  close-ups and poorly on wide panoramas.
+- **Phase 17, possession and events**, is a set of documented rules with **no
+  validation**: no event ground truth exists for the footage used here. The
+  rules are covered by unit tests on synthetic positions only. Treat every value
+  as an indication, not a statistic.
+
+## Phase 16: how the ball is tracked
+
+Job type `ball_tracking`. Inputs: the active video and its saved pitch
+calibration, the same prerequisites as player detection. A calibration change
+makes the result stale.
+
+1. **Candidates.** Frames are sampled every `BALL_FRAME_STRIDE` decoded frames.
+   The pretrained COCO weights named by `YOLO_MODEL` include a "sports ball"
+   class, which is run at `BALL_IMAGE_SIZE`. Frames wider than twice their height
+   (panoramas) are cut into overlapping tiles as high as the frame, so the ball
+   keeps its native pixels (`BALL_TILING=auto`). Up to `BALL_MAX_CANDIDATES`
+   candidates at confidence ≥ `BALL_CONFIDENCE` are kept per frame.
+2. **Path.** One global pass keeps at most one candidate per frame
+   (`app/cv/ball_tracker.py`):
+   - A chosen candidate earns its confidence.
+   - Consecutive choices link when they are at most `BALL_MAX_GAP_SECONDS` apart
+     and within `BALL_JITTER_PX` plus `BALL_MAX_SPEED_WIDTHS_PER_SECOND` frame
+     widths per second.
+   - Any other step starts a new segment and costs `BALL_RESTART_PENALTY`.
+   - Segments with fewer than `BALL_MIN_SEGMENT_DETECTIONS` detections are
+     dropped.
+   - Frames between linked detections are interpolated linearly. Nothing is
+     extrapolated.
+3. **Pitch position.** The bottom of the ball box is mapped through the
+   calibration homography. This assumes the ball is on the ground: a ball in the
+   air is placed beyond its true position, and the error grows with its height.
+   Each position is `inside`, `near_boundary` (within the boundary tolerance),
+   `outside`, or `unmapped` when the image point lies beyond the calibration's
+   horizon and has no meaningful pitch position.
+
+The job warns when the ball was located in fewer than `BALL_LOW_COVERAGE_WARNING`
+of the sampled frames.
+
+## Phase 16: measured accuracy
+
+Ground truth is the labelled ball box in image pixels. A predicted position is
+correct within `max(8 px, labelled box side)` of the labelled centre.
+
+| Metric | Definition |
+| --- | --- |
+| Detection recall | Share of labelled frames where any candidate is correct |
+| Top-1 recall | Share of labelled frames where the most confident candidate is correct |
+| Track recall | Correct tracked positions / labelled frames |
+| Track precision | Correct / (correct + wrong) tracked positions in labelled frames |
+| Coverage | Share of sampled frames with a tracked position |
+
+Clips were split into development and held-out before any run:
+
+- **SoccerNet-GSR broadcast:** frames 1–150 of each clip (6 s at 25 fps), so 75
+  sampled frames per clip. The ball is a 9–21 px box at 1920 px.
+  - Development: SNGS-021 and SNGS-039.
+  - Held-out: SNGS-022, SNGS-023 and SNGS-078.
+- **SoccerTrack 2022 wide panorama** (6500 × 1000, ball box median 11 px): the
+  first 10 s of each clip, so 125 sampled frames per clip. All four clips come
+  from one match (`F_20200220_1`), so its held-out clips are not independent
+  footage.
+  - Development: 0300_0330 and 0450_0480.
+  - Held-out: 0600_0630 and 0690_0720.
+
+Setup: `yolo11n.pt` at 1280 px, stride 2, confidence 0.1, at most five
+candidates, run on a CPU (i5-1250P, WSL2) on mains power.
+
+**Settings choice.** First the provisional settings (restart penalty 1.0, gap
+0.5 s) were run on every clip. Then a sweep of 324 tracker settings was scored on
+the development clips only. It covered the confidence floor, restart penalty,
+minimum segment, maximum gap and speed. The best mean track F1 was 0.398, at
+floor 0.1, penalty 2.0 and gap 1.0 s; the provisional settings scored 0.365.
+Minimum segment length and speed made no difference among the best settings.
+
+The adopted settings (penalty 2.0, gap 1.0 s) are now the defaults. They were
+then scored once on the held-out clips:
+
+| Split | Detection recall (top-1) | Track recall | Track precision | Coverage |
+| --- | --- | --- | --- | --- |
+| SoccerNet development | 0.253 (0.200) | 0.227 | 0.459 | 0.493 |
+| **SoccerNet held-out** | 0.661 (0.603) | **0.677** | **0.692** | 0.982 |
+| SoccerTrack development | 0.236 (0.236) | 0.340 | 0.895 | 0.380 |
+| **SoccerTrack held-out** | 0.176 (0.176) | **0.204** | **0.836** | 0.244 |
+
+The adopted settings, compared with the provisional ones on the same clips:
+
+- **SoccerNet development:** unchanged.
+- **SoccerNet held-out:** track recall/precision rose from 0.640/0.680.
+- **SoccerTrack development:** rose from 0.304/0.717.
+- **SoccerTrack held-out:** recall rose from 0.196 but precision **fell from
+  0.925 to 0.836**. F1 moved from 0.323 to 0.328. The longer gap links more
+  false candidates on the panorama.
+
+Results vary widely between clips:
+
+| Clip | Split | Track recall | Track precision |
+| --- | --- | --- | --- |
+| SNGS-021 | development | 0.000 | none tracked |
+| SNGS-039 | development | 0.453 | 0.459 |
+| SNGS-022 | held-out | 0.253 | 0.257 |
+| SNGS-023 | held-out | 1.000 | 1.000 |
+| SNGS-078 | held-out | 0.872 | 0.944 |
+| ST 0300_0330 | development | 0.176 | 1.000 |
+| ST 0450_0480 | development | 0.504 | 0.863 |
+| ST 0600_0630 | held-out | 0.000 | none tracked |
+| ST 0690_0720 | held-out | 0.408 | 0.836 |
+
+On two clips the tracker kept no ball at all.
+
+**Median image error** of correct positions: 3.4 px on SoccerNet held-out and
+1.2 px on SoccerTrack held-out. The pitch-position error of the ball was **not
+measured**: no ball pitch ground truth exists for this footage.
+
+**CPU time** per sampled frame: 0.135–0.141 s for broadcast frames (one
+1280 px inference). For the panorama it is 1.58–1.74 s, because each frame needs
+seven tiles. A 90-minute panorama at stride 2 is about 67,500 sampled frames,
+roughly 30 hours on this CPU.
+
+**Interpretation.** The pretrained detector finds the ball in most frames of
+broadcast close-ups. It finds only about one in five in wide panoramas, where the
+ball is a few pixels. In this application pitch positions exist only for a
+fixed, calibrated camera, which is usually such a wide view. Expect partial
+ball tracks, and so partial possession and events. A football-specific ball
+detector would be the next improvement; none was trained here.
+
+Reproduce, from the repository root in the WSL environment:
+
+```bash
+python scripts/evaluation/ball_tracking_evaluation.py detect --name defaults    # caches candidates
+python scripts/evaluation/ball_tracking_evaluation.py evaluate --name defaults  # scores current settings
+python scripts/evaluation/ball_tracking_evaluation.py sweep --name defaults     # development clips only
+```
+
+Candidates and results stay in git-ignored `storage/evaluation/ball-tracking/`.
+Under the SoccerNet NDA, only numbers leave that folder.
+
+## Phase 17: possession and events (unvalidated rules)
+
+Job type `match_events`. Inputs: the current ball track, the current cleaned
+trajectories and the effective team assignments, all in pitch metres. Each
+sampled ball frame is compared with the player sample closest in time, within
+`EVENT_SYNC_TOLERANCE_SECONDS`.
+
+Each sampled ball frame falls in exactly one control state:
+
+| State | Rule |
+| --- | --- |
+| `no_ball` | No ball position on the pitch plane (missing or unmapped) |
+| `out_of_play` | Ball position `outside` the lines and the boundary tolerance |
+| `unsynced` | No player sample close enough in time |
+| `loose` | No player within `EVENT_CONTROL_RADIUS_METRES` |
+| `unattributed` | The closest player within the radius has no team (Unknown) |
+| `contested` | Both teams within the radius and within `EVENT_CONTEST_MARGIN_METRES` of equal distance |
+| `controlled` | Otherwise: the closest player controls the ball |
+
+From these states:
+
+- **Spells.** A spell is one player's run of controlled frames. It survives
+  gaps up to `EVENT_MAX_SPELL_GAP_SECONDS` and ends when another player takes
+  control or the ball goes out of play. Spells with fewer than
+  `EVENT_MIN_CONTROL_FRAMES` controlled frames are dropped. Time on the ball is
+  measured from the first to the last controlled frame of each spell.
+- **Possession time.** A team holds possession from its spell's start until the
+  next spell starts, the ball goes out of play, or `EVENT_MAX_LINK_SECONDS`
+  pass after the spell ends. All other time is unattributed. Possession share is
+  taken over the attributed time only, and possession coverage is the attributed
+  share of the analysed time.
+- **Passes and turnovers.** Two consecutive spells link when they are at most
+  `EVENT_MAX_LINK_SECONDS` apart with no out-of-play frame between them.
+  - Two players of one team: a pass, if the ball travelled at least
+    `EVENT_MIN_PASS_DISTANCE_METRES`. A shorter same-team change is more likely
+    a track-identity switch and is not counted.
+  - Different teams: a turnover.
+- **Shot candidates.** After a spell that does not start a pass, the ball's mean
+  velocity is taken over the next `EVENT_SHOT_WINDOW_SECONDS`. It is a candidate
+  when all of these hold:
+  - The speed is at least `EVENT_SHOT_MIN_SPEED_MPS`.
+  - The ball was released within `EVENT_SHOT_MAX_DISTANCE_METRES` of the goal it
+    heads for.
+  - Its line crosses the goal line within the 7.32 m mouth widened by
+    `EVENT_GOAL_MARGIN_METRES` on each side.
+
+  A shot blocked by an opponent is also a turnover. Outcomes are unknown, and no
+  xG is estimated.
+
+Every pass, turnover and shot carries `ball_observed_share`: the share of
+sampled frames in between that had a ball position. A low share means the event
+was bridged across unseen ball movement.
+
+**Known failure modes.**
+
+- Missed ball frames break spells and hide passes.
+- A wrong ball candidate near a player creates false control.
+- An airborne ball is mapped beyond its true position, so long passes and shots
+  can appear outside the pitch or towards the wrong player.
+- Track-identity switches can look like passes.
+- Players with Unknown teams make frames unattributed.
+- The default thresholds are documented guesses. Nothing was tuned, because
+  there is nothing to tune against.
+
+## Settings
+
+All are read from the root `.env`. Restart the API and worker after a change.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `BALL_IMAGE_SIZE` | `1280` | Ball inference size, a multiple of 32 |
+| `BALL_CONFIDENCE` | `0.1` | Lowest candidate confidence kept |
+| `BALL_FRAME_STRIDE` | `2` | Sample every Nth decoded frame |
+| `BALL_TILING` | `auto` | Tile frames wider than twice their height; `off` disables |
+| `BALL_MAX_CANDIDATES` | `5` | Candidates kept per frame |
+| `BALL_MAX_SPEED_WIDTHS_PER_SECOND` | `1.0` | Fastest plausible ball, in frame widths per second |
+| `BALL_JITTER_PX` | `10` | Distance allowed regardless of time |
+| `BALL_MAX_GAP_SECONDS` | `1.0` | Longest gap linked and interpolated (chosen by sweep) |
+| `BALL_RESTART_PENALTY` | `2.0` | Cost of starting a new segment (chosen by sweep) |
+| `BALL_MIN_SEGMENT_DETECTIONS` | `3` | Shorter segments are dropped |
+| `BALL_LOW_COVERAGE_WARNING` | `0.5` | Warn below this located share |
+| `EVENT_CONTROL_RADIUS_METRES` | `2.0` | Control distance from a player's ground point |
+| `EVENT_CONTEST_MARGIN_METRES` | `0.5` | Both teams this close to equal distance: contested |
+| `EVENT_MIN_CONTROL_FRAMES` | `2` | Controlled frames needed for a spell |
+| `EVENT_MAX_SPELL_GAP_SECONDS` | `1.0` | Control gap a spell survives |
+| `EVENT_MAX_LINK_SECONDS` | `5.0` | Longest time between linked spells |
+| `EVENT_MIN_PASS_DISTANCE_METRES` | `3.0` | Shortest pass counted |
+| `EVENT_SHOT_MIN_SPEED_MPS` | `15.0` | Slowest shot candidate |
+| `EVENT_SHOT_MAX_DISTANCE_METRES` | `30.0` | Furthest release from goal |
+| `EVENT_SHOT_WINDOW_SECONDS` | `0.5` | Time over which shot velocity is measured |
+| `EVENT_GOAL_MARGIN_METRES` | `2.0` | Accepted miss beyond each post |
+| `EVENT_SYNC_TOLERANCE_SECONDS` | `0.1` | Largest ball-to-player sample time difference |
+
+The ball detector uses `YOLO_MODEL` and `DEVICE`, like player detection.
+
+## API and storage
+
+| Method | Path | Result |
+| --- | --- | --- |
+| `POST` | `/api/matches/{id}/jobs/ball-tracking` | Queue ball tracking (202) |
+| `POST` | `/api/matches/{id}/jobs/match-events` | Queue event inference (202) |
+| `GET` | `/api/matches/{id}/ball` | Current ball summary |
+| `GET` | `/api/matches/{id}/ball/positions` | Paged ball positions, one per sampled frame |
+| `GET` | `/api/matches/{id}/events` | Current event summary and per-team totals |
+| `GET` | `/api/matches/{id}/events/items?event_type=` | Paged passes, turnovers and shot candidates |
+| `GET` | `/api/matches/{id}/events/spells` | Paged possession spells |
+
+Admin, Coach, Analyst and Club Management users of the match's club can read
+these results. Only Admin, Coach and Analyst can start or retry the jobs, on an
+editable match. Players get 403.
+
+Reads return 409 when no current result exists. They also return 409 when an
+input changed: a new calibration, ball track, trajectories or team assignment.
+Retrying a failed job recaptures the current inputs.
+
+Results are versioned CSV bundles under `storage/ball/` and `storage/events/`,
+with the same manifest checks as the other analytics. Migration
+`0017_ball_and_events` adds the two job types and the `ball_summary`,
+`ball_snapshot` and `event_summary` job columns. It is additive. A downgrade is
+refused while ball or event jobs exist.
+
+## What was verified
+
+- **Unit tests:** the tracker, detector tiling, the evaluation scoring, pitch
+  mapping including the horizon, and every Phase 17 rule on synthetic positions.
+- **Job tests:** the real ball and event workers running through the API with a
+  fixture detector. They cover staleness after calibration and assignment
+  changes, failure and retry, damaged artifacts, roles and club scoping, and the
+  0017 migration round trip with populated references.
+- **Real footage:** the detector and tracker were scored on the real clips
+  above.
+- **End to end on a copy of the Phase 18 QA match:** a 50-frame still image at
+  1920 × 1080, with a real calibration. Its player chain was regenerated first,
+  then both jobs ran with their real workers.
+  - The detector found no ball in the still frame (0 of 25 sampled frames), and
+    the job completed with the low-coverage warning.
+  - The events job analysed the 25 frames as `no_ball` and reported no
+    possession, with its warning.
+  - A browser check rendered that real result on the Ball & Events tab at 1920,
+    1440, 834 and 390 px: 32 checks, with no overflow, browser errors or failed
+    requests.
+- **Not yet done:** a run on a real match with a visible ball and real movement.
+  That needs the full player pipeline on a calibrated panorama, and hours of
+  CPU time.

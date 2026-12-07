@@ -910,7 +910,7 @@ def test_populated_0010_upgrade_preserves_all_results_and_overrides(
             assert [{k: row[k] for k in original[0]} for row in current] == original
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0016_processing_job_events"
+            == "0017_ball_and_events"
         )
         assert {"tactics_summary", "assignment_snapshot"} <= {
             c["name"] for c in inspect(connection).get_columns("processing_jobs")

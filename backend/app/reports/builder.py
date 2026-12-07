@@ -699,7 +699,8 @@ def build_report(data: ReportData, path: Path) -> list[str]:
         "reduce tactical coverage.",
         "Attacking direction, formations and player performance rankings "
         "are not inferred.",
-        "No ball or event analytics, possession, passes, shots or xG are included.",
+        "The experimental ball and event results (possession, passes, turnovers, "
+        "shot candidates) are not included, and no xG is computed.",
         "Unavailable analytics remain unavailable. This is a descriptive report, "
         "not an automated coaching judgment.",
         "A stored report is a snapshot. Regenerate after relevant metadata, "
