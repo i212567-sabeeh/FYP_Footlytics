@@ -13,8 +13,10 @@ const empty: ReportStatus = { available: false, current: false, stale: false, jo
 const current: ReportStatus = { available: true, current: true, stale: false, job_id: 31,
   summary: { generated_at: '2026-10-04T12:00:00Z', page_count: 8, size_bytes: 50000, player_rows: 7, team_rows: 2, heatmaps: 4, sections: ['Match information'] } }
 const reportJob: ProcessingJob = { ...fixtureJob, id: 31, job_type: 'match_report', status: 'running', current_stage: 'building_pdf', progress_percent: 45 }
+const pdfBody = '%PDF-1.4 synthetic binary fixture'
+const csvBody = 'track_id,effective_team\r\n1,Team A\r\n'
 const fetchMock = vi.fn<typeof fetch>()
-const createUrl = vi.fn(() => 'blob:report-download')
+const createUrl = vi.fn<(blob: Blob) => string>(() => 'blob:report-download')
 const revokeUrl = vi.fn()
 let status: ReportStatus
 let jobs: ProcessingJob[]
@@ -51,7 +53,7 @@ beforeEach(() => {
     if (path.endsWith('/report/file') || path.endsWith('.csv')) {
       if (downloadStatus !== 200) return json({ detail: downloadStatus >= 500 ? '/private/trace' : 'Analytics are stale. Regenerate first.' }, downloadStatus)
       const pdf = path.endsWith('/report/file')
-      return new Response(pdf ? '%PDF-1.4 synthetic binary fixture' : 'track_id,effective_team\r\n1,Team A\r\n', { headers: { 'Content-Type': pdf ? 'application/pdf' : 'text/csv; charset=utf-8' } })
+      return new Response(pdf ? pdfBody : csvBody, { headers: { 'Content-Type': pdf ? 'application/pdf' : 'text/csv; charset=utf-8' } })
     }
     return json({ detail: 'Unexpected fixture request' }, 404)
   })
@@ -149,17 +151,23 @@ describe('report states and actions', () => {
 
 describe('authenticated downloads', () => {
   it.each([
-    ['Download PDF Report', 'report/file', 'footlytics-match-1-report.pdf'],
-    ['Download Track Analytics CSV', 'exports/player-analytics.csv', 'footlytics-match-1-player-analytics.csv'],
-    ['Download Team Analytics CSV', 'exports/team-analytics.csv', 'footlytics-match-1-team-analytics.csv'],
-  ])('downloads %s through the protected client', async (button, route, filename) => {
+    ['Download PDF Report', 'report/file', 'footlytics-match-1-report.pdf', 'application/pdf', pdfBody],
+    ['Download Track Analytics CSV', 'exports/player-analytics.csv', 'footlytics-match-1-player-analytics.csv', 'text/csv', csvBody],
+    ['Download Team Analytics CSV', 'exports/team-analytics.csv', 'footlytics-match-1-team-analytics.csv', 'text/csv', csvBody],
+  ])('downloads %s through the protected client', async (button, route, filename, type, body) => {
     status = current
     panel()
     await screen.findByText(/Current report ·/)
     fireEvent.click(screen.getByRole('button', { name: button }))
     await waitFor(() => expect(downloads).toEqual([filename]))
     expect(fetchMock).toHaveBeenCalledWith(`/api/matches/1/${route}`, expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer reports-test-token' }) }))
-    expect(createUrl).toHaveBeenCalledWith(expect.any(Blob))
+    // Check the Blob's type and size, not `instanceof Blob` or its text: depending on the Node version,
+    // Response.blob() returns Node's own Blob or the test's jsdom one, which has no text().
+    expect(createUrl).toHaveBeenCalledTimes(1)
+    const [blob] = createUrl.mock.lastCall!
+    expect(Object.prototype.toString.call(blob)).toBe('[object Blob]')
+    expect(blob.type).toContain(type)
+    expect(blob.size).toBe(body.length)
     expect(document.querySelector('a[download]')).toBeNull()
     await waitFor(() => expect(revokeUrl).toHaveBeenCalledWith('blob:report-download'), { timeout: 2000 })
   })
