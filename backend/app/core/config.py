@@ -121,9 +121,11 @@ class Settings(BaseSettings):
     max_upload_size: int = Field(default=2 * 1024**3, gt=0)
     # Every other request body is small JSON; refuse larger ones before reading.
     max_request_body_bytes: int = Field(default=1024**2, ge=1024)
-    # Failed sign-ins per client address and email, and sign-up requests per
-    # client address, within a sliding window. Counts live in the API process.
+    # Failed sign-ins per client address and email, failed sign-ins per client
+    # address over all emails, and sign-up requests per client address, within
+    # sliding windows. Counts live in the API process.
     login_failure_limit: int = Field(default=10, ge=1, le=1000)
+    login_address_limit: int = Field(default=50, ge=1, le=10000)
     login_failure_window_seconds: int = Field(default=300, ge=1, le=86400)
     signup_rate_limit: int = Field(default=10, ge=1, le=1000)
     signup_rate_window_seconds: int = Field(default=3600, ge=1, le=86400)

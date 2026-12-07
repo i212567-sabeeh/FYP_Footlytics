@@ -214,7 +214,7 @@ API terminal:
 ```bash
 cd "/mnt/d/VS Projects/FYP_Footlytics"
 source "$HOME/.venvs/footlytics-yolo/bin/activate"
-python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
+python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --forwarded-allow-ips 127.0.0.1
 ```
 
 Worker terminal:
@@ -288,6 +288,7 @@ it currently has no effect and the individual settings below decide processing.
 | `MAX_UPLOAD_SIZE` | `2147483648` bytes (2 GiB); exact file limit, including chunked requests |
 | `MAX_REQUEST_BODY_BYTES` | `1048576` bytes (1 MiB); any other request body above this gets 413 before the route reads it, whether its length is declared or chunked |
 | `LOGIN_FAILURE_LIMIT` | `10` failed sign-ins per client address and email within the window; further attempts get 429 with `Retry-After` |
+| `LOGIN_ADDRESS_LIMIT` | `50` failed sign-ins per client address over all emails within the same window; further attempts get 429 with `Retry-After` |
 | `LOGIN_FAILURE_WINDOW_SECONDS` | `300`; sliding window for failed sign-ins |
 | `SIGNUP_RATE_LIMIT` | `10` sign-up requests per client address within the window, then 429 with `Retry-After` |
 | `SIGNUP_RATE_WINDOW_SECONDS` | `3600`; sliding window for sign-up requests |
@@ -515,14 +516,22 @@ Public authentication endpoints are rate-limited. After `LOGIN_FAILURE_LIMIT`
 (default 10) failed sign-ins for one email from one client address within
 `LOGIN_FAILURE_WINDOW_SECONDS` (default 300), further attempts, even with the
 correct password, get 429 with `Retry-After` until the window allows another; a
-successful sign-in clears the count. Sign-up accepts `SIGNUP_RATE_LIMIT` (default
+successful sign-in clears the count. One client address may also make at most
+`LOGIN_ADDRESS_LIMIT` (default 50) failed sign-ins over all emails in that window,
+so it cannot spread guesses across many accounts; successful sign-ins do not
+count. Sign-up accepts `SIGNUP_RATE_LIMIT` (default
 10) requests per client address per `SIGNUP_RATE_WINDOW_SECONDS` (default 3600),
 then 429. Every sign-up receipt takes at least 0.5 seconds and new and duplicate
 emails get the same receipt, so the response does not reveal whether an email is
-already known. Counts live in the API process memory, keyed on the direct client
-address and never on forwarding headers: a restart clears them, several API
-processes would count separately, and behind the Vite development proxy every
-browser shares one address. Request bodies other than video uploads are limited
+already known. Counts live in the API process memory: a restart clears them and
+several API processes would count separately. A count is never dropped while its
+window is open; if 10,000 keys are in use at once, attempts that need a new key
+wait until the oldest expires. The client address is the one uvicorn reports: the
+connecting address, or the `X-Forwarded-For` address when the connection comes
+from loopback (`--forwarded-allow-ips 127.0.0.1`), where the Vite proxy connects
+from. The Vite proxy replaces any `X-Forwarded-For` sent by the browser with the
+browser's real address, so browsers cannot forge it; processes on the API host
+itself are trusted. Request bodies other than video uploads are limited
 to `MAX_REQUEST_BODY_BYTES` (default 1 MiB) and get 413 above it.
 
 | Internal role | Current permissions |

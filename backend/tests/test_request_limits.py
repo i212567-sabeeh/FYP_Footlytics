@@ -8,9 +8,13 @@ import test_football
 import test_jobs
 import test_videos
 from conftest import TEST_PASSWORD
+from fastapi.testclient import TestClient
 from test_signup import PAYLOAD
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api import auth as auth_api
+from app.auth import attempt_limits
+from app.auth.attempt_limits import AttemptLimiter
 from app.services import frame_service
 from app.services.domain_common import DomainError
 
@@ -110,6 +114,81 @@ def test_sign_ups_are_limited_per_client(client, settings):
     )
     assert response.status_code == 429
     assert int(response.headers["retry-after"]) >= 1
+
+
+def test_counts_inside_their_window_survive_key_spraying(monkeypatch):
+    monkeypatch.setattr(attempt_limits, "MAX_KEYS", 4)
+    now = [0.0]
+    limiter = AttemptLimiter(clock=lambda: now[0])
+    assert limiter.acquire("target", 2, 60) is None
+    assert limiter.acquire("target", 2, 60) is None
+    now[0] = 10.0
+    sprayed = [limiter.acquire(f"spray{number}", 2, 60) for number in range(10)]
+    # Three free slots are used; the rest wait until the oldest key expires.
+    assert sprayed == [None] * 3 + [50] * 7
+    assert limiter.acquire("target", 2, 60) == 50  # Its count was not reset.
+    now[0] = 61.0
+    assert limiter.acquire("late", 2, 60) is None  # The target's window ended.
+
+
+def test_several_keys_are_counted_together_or_not_at_all():
+    limiter = AttemptLimiter(clock=lambda: 0.0)
+    assert limiter.acquire_all([("a", 1), ("b", 5)], 60) is None
+    assert limiter.acquire_all([("a", 1), ("c", 5)], 60) == 60  # "a" is full...
+    assert limiter.acquire("c", 1, 60) is None  # ...so "c" was not counted.
+    limiter.release("b")
+    assert limiter.acquire("b", 1, 60) is None  # The released attempt is gone.
+
+
+def test_one_address_cannot_spread_guesses_over_many_accounts(client, settings):
+    settings.login_address_limit = 3
+    for number in range(3):
+        assert login(client, f"user{number}@example.com", "wrong").status_code == 401
+    blocked = login(client, "user9@example.com", "wrong")
+    assert blocked.status_code == 429
+    assert blocked.json() == {
+        "detail": "Too many failed sign-in attempts. Try again later."
+    }
+    assert (
+        1
+        <= int(blocked.headers["retry-after"])
+        <= settings.login_failure_window_seconds
+    )
+
+
+def test_successful_sign_ins_are_not_held_against_the_address(client, settings, admin):
+    settings.login_address_limit = 2
+    assert login(client, "someone@example.com", "wrong").status_code == 401
+    for _ in range(3):
+        assert login(client, admin.email, TEST_PASSWORD).status_code == 200
+    assert login(client, "another@example.com", "wrong").status_code == 401
+    assert login(client, "third@example.com", "wrong").status_code == 429
+
+
+def test_sign_in_limits_follow_the_browser_behind_the_local_proxy(
+    client, settings, admin
+):
+    # Uvicorn as documented (--forwarded-allow-ips 127.0.0.1) trusts X-Forwarded-For
+    # only from loopback, where the Vite proxy connects from; any other client is
+    # counted by its own address.
+    settings.login_failure_limit = 2
+    app = ProxyHeadersMiddleware(client.app, trusted_hosts="127.0.0.1")
+    proxy = TestClient(app, client=("127.0.0.1", 50000))
+    stranger = TestClient(app, client=("198.51.100.7", 50000))
+
+    def attempt(via, browser):
+        response = via.post(
+            "/api/auth/login",
+            json={"email": admin.email, "password": "wrong"},
+            headers={"X-Forwarded-For": browser},
+        )
+        return response.status_code
+
+    assert [attempt(proxy, "192.0.2.10") for _ in range(3)] == [401, 401, 429]
+    assert attempt(proxy, "192.0.2.20") == 401  # Another browser, its own count.
+    # A direct client cannot escape its count by forging the header.
+    forged = [attempt(stranger, f"192.0.2.{number}") for number in (30, 31, 32)]
+    assert forged == [401, 401, 429]
 
 
 def test_frame_decoders_beyond_the_limit_are_refused(

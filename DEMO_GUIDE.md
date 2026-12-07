@@ -31,7 +31,7 @@ Start the backend in another Ubuntu terminal:
 ```bash
 cd "/mnt/d/VS Projects/FYP_Footlytics"
 source "$HOME/.venvs/footlytics-yolo/bin/activate"
-python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
+python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --forwarded-allow-ips 127.0.0.1
 ```
 
 Start the worker in another Ubuntu terminal, with the same root `.env`:

@@ -40,12 +40,16 @@ def login(
     data: LoginRequest, request: Request, session: DatabaseSession
 ) -> TokenResponse:
     settings, limiter = request.app.state.settings, request.app.state.login_limiter
-    # Per address and email: behind the dev proxy every client shares 127.0.0.1.
-    key = f"{client_address(request)} {data.email}"
+    address = client_address(request)
+    key = f"{address} {data.email}"
     window = settings.login_failure_window_seconds
     # Counted before the slow password check, so parallel guesses cannot all pass
-    # the limit together; a successful sign-in clears the count.
-    wait = limiter.acquire(key, settings.login_failure_limit, window)
+    # the limits together: per address and email, and per address over all
+    # emails, so one address cannot spread its guesses across many accounts.
+    wait = limiter.acquire_all(
+        [(key, settings.login_failure_limit), (address, settings.login_address_limit)],
+        window,
+    )
     if wait is not None:
         raise too_many_attempts(
             "Too many failed sign-in attempts. Try again later.", wait
@@ -53,7 +57,10 @@ def login(
     user = authenticate_user(session, data.email, data.password.get_secret_value())
     if user is None:
         raise unauthorized()
+    # A successful sign-in clears its email's count and does not count against
+    # the address.
     limiter.clear(key)
+    limiter.release(address)
     return TokenResponse(
         access_token=create_access_token(user.id, request.app.state.settings)
     )

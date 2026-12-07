@@ -171,8 +171,10 @@ use `sessionStorage`: same-tab reload restores a session, logout clears token an
 query data, and an expired/invalid token returns the browser to authentication.
 `ProtectedRoute` blocks a page only when the first session check fails; a failed
 background re-check keeps the page mounted with an inline warning. Sign-in
-failures (per client address and email) and sign-ups (per client address) are
-rate-limited in the API process with 429 and `Retry-After`; request bodies other
+failures (per client address and email, and per client address over all emails)
+and sign-ups (per client address) are rate-limited in the API process with 429
+and `Retry-After`, keyed on the browser address that the Vite proxy forwards and
+the API trusts only from loopback; request bodies other
 than video uploads above `MAX_REQUEST_BODY_BYTES` get 413; at most two frame
 extractions run at once, and a request that waits too long for one gets 503.
 Create the first administrator with the secure CLI after applying migrations;

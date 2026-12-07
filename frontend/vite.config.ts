@@ -29,6 +29,16 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: env.API_PROXY_TARGET || 'http://127.0.0.1:8000',
           changeOrigin: true,
+          // Tell the API which browser sent the request, so sign-in limits count
+          // each client separately. The API trusts this header from the proxy, so
+          // replace any value the browser sent: a browser could forge it.
+          configure: proxy => {
+            proxy.on('proxyReq', (proxyReq, req) => {
+              const address = req.socket.remoteAddress
+              if (address) proxyReq.setHeader('X-Forwarded-For', address)
+              else proxyReq.removeHeader('X-Forwarded-For')
+            })
+          },
         },
       },
     },
