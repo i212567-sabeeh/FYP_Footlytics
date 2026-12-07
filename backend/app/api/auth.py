@@ -39,17 +39,19 @@ def signup(
 def login(
     data: LoginRequest, request: Request, session: DatabaseSession
 ) -> TokenResponse:
-    settings, limiter = request.app.state.settings, request.app.state.login_limiter
+    settings, state = request.app.state.settings, request.app.state
+    limiter, per_address = state.login_limiter, state.login_address_limiter
     address = client_address(request)
     key = f"{address} {data.email}"
     window = settings.login_failure_window_seconds
     # Counted before the slow password check, so parallel guesses cannot all pass
-    # the limits together: per address and email, and per address over all
-    # emails, so one address cannot spread its guesses across many accounts.
-    wait = limiter.acquire_all(
-        [(key, settings.login_failure_limit), (address, settings.login_address_limit)],
-        window,
-    )
+    # the limits together: per address over all emails, so one address cannot
+    # spread its guesses across many accounts, and per address and email.
+    wait = per_address.acquire(address, settings.login_address_limit, window)
+    if wait is None:
+        wait = limiter.acquire(key, settings.login_failure_limit, window)
+        if wait is not None:
+            per_address.release(address)  # A refused attempt does not count.
     if wait is not None:
         raise too_many_attempts(
             "Too many failed sign-in attempts. Try again later.", wait
@@ -60,7 +62,7 @@ def login(
     # A successful sign-in clears its email's count and does not count against
     # the address.
     limiter.clear(key)
-    limiter.release(address)
+    per_address.release(address)
     return TokenResponse(
         access_token=create_access_token(user.id, request.app.state.settings)
     )

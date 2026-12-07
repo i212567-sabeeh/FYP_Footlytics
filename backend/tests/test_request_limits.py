@@ -116,28 +116,28 @@ def test_sign_ups_are_limited_per_client(client, settings):
     assert int(response.headers["retry-after"]) >= 1
 
 
-def test_counts_inside_their_window_survive_key_spraying(monkeypatch):
-    monkeypatch.setattr(attempt_limits, "MAX_KEYS", 4)
-    now = [0.0]
-    limiter = AttemptLimiter(clock=lambda: now[0])
-    assert limiter.acquire("target", 2, 60) is None
-    assert limiter.acquire("target", 2, 60) is None
-    now[0] = 10.0
-    sprayed = [limiter.acquire(f"spray{number}", 2, 60) for number in range(10)]
-    # Three free slots are used; the rest wait until the oldest key expires.
-    assert sprayed == [None] * 3 + [50] * 7
-    assert limiter.acquire("target", 2, 60) == 50  # Its count was not reset.
-    now[0] = 61.0
-    assert limiter.acquire("late", 2, 60) is None  # The target's window ended.
-
-
-def test_several_keys_are_counted_together_or_not_at_all():
+def test_a_full_table_makes_room_by_dropping_the_least_recently_used_key(
+    monkeypatch,
+):
+    monkeypatch.setattr(attempt_limits, "MAX_KEYS", 3)
     limiter = AttemptLimiter(clock=lambda: 0.0)
-    assert limiter.acquire_all([("a", 1), ("b", 5)], 60) is None
-    assert limiter.acquire_all([("a", 1), ("c", 5)], 60) == 60  # "a" is full...
-    assert limiter.acquire("c", 1, 60) is None  # ...so "c" was not counted.
-    limiter.release("b")
-    assert limiter.acquire("b", 1, 60) is None  # The released attempt is gone.
+    for key in ("a", "b", "c"):
+        assert limiter.acquire(key, 1, 60) is None
+    assert limiter.acquire("a", 1, 60) == 60  # Refused, but "a" was just used.
+    assert limiter.acquire("d", 1, 60) is None  # A full table never refuses...
+    assert limiter.acquire("b", 1, 60) is None  # ...it dropped "b", the oldest.
+    assert limiter.acquire("a", 1, 60) == 60  # "a" kept its count.
+
+
+def test_refused_sign_ins_do_not_use_up_the_address_limit(client, settings, admin):
+    settings.login_failure_limit = 1
+    settings.login_address_limit = 3
+    assert login(client, admin.email, "wrong").status_code == 401
+    for _ in range(3):
+        assert login(client, admin.email, "wrong").status_code == 429
+    assert login(client, "other1@example.com", "wrong").status_code == 401
+    assert login(client, "other2@example.com", "wrong").status_code == 401
+    assert login(client, "other3@example.com", "wrong").status_code == 429
 
 
 def test_one_address_cannot_spread_guesses_over_many_accounts(client, settings):
@@ -189,6 +189,24 @@ def test_sign_in_limits_follow_the_browser_behind_the_local_proxy(
     # A direct client cannot escape its count by forging the header.
     forged = [attempt(stranger, f"192.0.2.{number}") for number in (30, 31, 32)]
     assert forged == [401, 401, 429]
+
+
+def test_a_flood_of_new_clients_never_locks_out_another(
+    client, settings, admin, monkeypatch
+):
+    monkeypatch.setattr(attempt_limits, "MAX_KEYS", 4)
+    app = ProxyHeadersMiddleware(client.app, trusted_hosts="127.0.0.1")
+    proxy = TestClient(app, client=("127.0.0.1", 50000))
+    flood = [
+        proxy.post(
+            "/api/auth/login",
+            json={"email": f"user{number}@example.com", "password": "wrong"},
+            headers={"X-Forwarded-For": f"192.0.2.{number}"},
+        ).status_code
+        for number in range(10)
+    ]
+    assert flood == [401] * 10  # More clients than slots, and none is refused.
+    assert login(client, admin.email, TEST_PASSWORD).status_code == 200
 
 
 def test_frame_decoders_beyond_the_limit_are_refused(

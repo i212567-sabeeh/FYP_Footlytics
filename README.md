@@ -524,9 +524,11 @@ count. Sign-up accepts `SIGNUP_RATE_LIMIT` (default
 then 429. Every sign-up receipt takes at least 0.5 seconds and new and duplicate
 emails get the same receipt, so the response does not reveal whether an email is
 already known. Counts live in the API process memory: a restart clears them and
-several API processes would count separately. A count is never dropped while its
-window is open; if 10,000 keys are in use at once, attempts that need a new key
-wait until the oldest expires. The client address is the one uvicorn reports: the
+several API processes would count separately. Each limiter keeps at most 10,000
+keys and, when full, drops the least recently used one, so a flood of new clients
+never locks others out. One address cannot cause such drops on its own: its
+failed sign-ins are capped by `LOGIN_ADDRESS_LIMIT`, counted separately from the
+per-email keys. The client address is the one uvicorn reports: the
 connecting address, or the `X-Forwarded-For` address when the connection comes
 from loopback (`--forwarded-allow-ips 127.0.0.1`), where the Vite proxy connects
 from. The Vite proxy replaces any `X-Forwarded-For` sent by the browser with the

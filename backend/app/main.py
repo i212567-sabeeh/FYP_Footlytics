@@ -37,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(title=config.app_name, version="0.4.0", lifespan=lifespan)
     application.state.settings = config
     application.state.login_limiter = AttemptLimiter()
+    application.state.login_address_limiter = AttemptLimiter()
     application.state.signup_limiter = AttemptLimiter()
     # Added before CORS, so CORS stays outermost and also marks a 413 response.
     application.add_middleware(
