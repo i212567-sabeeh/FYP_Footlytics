@@ -1,14 +1,17 @@
-"""Streaming ball sampling, the off-pitch candidate filter and pitch mapping,
-invoked by the background worker.
+"""Streaming ball sampling, the off-pitch and stationary candidate filters and
+pitch mapping, invoked by the background worker.
 
 Candidates are collected for every sampled frame first, because the tracker
-chooses one ball path over the whole video. A candidate is a few numbers, so a
-full match stays small in memory.
+chooses one ball path over the whole video and the stationary filter judges a
+spot over the whole video too. A candidate is a few numbers, and the live
+panorama had about 1.4 on the pitch per sampled frame, so a full match stays
+small in memory.
 """
 
 import math
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+import statistics
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -23,11 +26,25 @@ from app.cv.video import VideoFrames
 
 
 @dataclass(frozen=True)
+class StationarySpot:
+    """Where the stationary filter dropped candidates: their median image
+    position, the first and last time one was dropped there, and how many."""
+
+    pixel_x: float
+    pixel_y: float
+    first_seconds: float
+    last_seconds: float
+    candidates: int
+
+
+@dataclass(frozen=True)
 class BallSampling:
     frames: list[BallFrame]
     decoded_frames: int
     timestamp_fallback_frames: int
-    off_pitch_candidates: int  # Dropped before the per-frame limit.
+    # Both dropped before the per-frame limit.
+    off_pitch_candidates: int
+    stationary_spots: list[StationarySpot]
 
 
 class PitchFilter:
@@ -74,6 +91,140 @@ class PitchFilter:
         ]
 
 
+Cell = tuple[int, int]
+
+
+class StationaryFilter:
+    """Drops ball candidates at a spot where candidates keep appearing for at
+    least `seconds`.
+
+    With a fixed camera, as calibration requires, an object lying still on or
+    near the pitch (a spare ball, a bottle, a marker) stays on the same pixels
+    and can be detected in frame after frame. Steady and confident, it would win
+    the path over the moving match ball, as an object 1.3 m beyond the touchline
+    did on a live panorama. The match ball rests at set pieces too, but rarely
+    for a minute, and while it rests it is out of play.
+
+    Positions are grouped on a grid of `radius_px` cells, and a candidate's spot
+    is its cell and the eight around it: candidates less than `radius_px` apart
+    in x and in y always share a spot, and some up to twice that apart do. A
+    stay is a run of sampled frames with a candidate at the spot, in which
+    detection may lapse for up to `gap_seconds` (a player walking past). The
+    candidates of a stay lasting at least `seconds`, first to last, are dropped.
+    0 seconds turns the filter off.
+    """
+
+    def __init__(self, seconds: float, radius_px: float, gap_seconds: float):
+        values = (seconds, radius_px, gap_seconds)
+        if not all(math.isfinite(value) for value in values) or (
+            seconds < 0 or radius_px <= 0 or gap_seconds <= 0
+        ):
+            raise ValueError(
+                "The stationary filter needs a finite non-negative duration and a "
+                "positive radius and gap"
+            )
+        self.seconds, self.radius_px, self.gap_seconds = values
+
+    def drop(
+        self, frames: Sequence[BallFrame]
+    ) -> tuple[list[BallFrame], list[StationarySpot]]:
+        """The frames without stationary candidates, and the spots those were
+        at, most candidates first."""
+        if not self.seconds:
+            return list(frames), []
+        seen: dict[Cell, set[int]] = {}  # Frame indices with a candidate there.
+        for index, frame in enumerate(frames):
+            for item in frame.candidates:
+                seen.setdefault(self._cell(item), set()).add(index)
+        stays: dict[Cell, list[tuple[int, int]]] = {}
+        for x, y in seen:
+            occupied = sorted(
+                set().union(
+                    *(
+                        seen.get((x + dx, y + dy), ())
+                        for dx in (-1, 0, 1)
+                        for dy in (-1, 0, 1)
+                    )
+                )
+            )
+            long = [
+                (first, last)
+                for first, last in self._stays(occupied, frames)
+                if frames[last].timestamp_seconds - frames[first].timestamp_seconds
+                >= self.seconds
+            ]
+            if long:
+                stays[(x, y)] = long
+        if not stays:
+            return list(frames), []
+        kept: list[BallFrame] = []
+        dropped: dict[Cell, list[tuple[BallCandidate, float]]] = {}
+        for index, frame in enumerate(frames):
+            moving = []
+            for item in frame.candidates:
+                cell = self._cell(item)
+                # A candidate's own frame is in exactly one stay of its spot.
+                if any(first <= index <= last for first, last in stays.get(cell, ())):
+                    dropped.setdefault(cell, []).append((item, frame.timestamp_seconds))
+                else:
+                    moving.append(item)
+            kept.append(
+                frame
+                if len(moving) == len(frame.candidates)
+                else replace(frame, candidates=tuple(moving))
+            )
+        return kept, _spots(dropped)
+
+    def _cell(self, item: BallCandidate) -> Cell:
+        return math.floor(item.x / self.radius_px), math.floor(item.y / self.radius_px)
+
+    def _stays(
+        self, occupied: list[int], frames: Sequence[BallFrame]
+    ) -> Iterator[tuple[int, int]]:
+        """(first, last) frame index of each run, split where detection lapses
+        for longer than the gap."""
+        first = previous = occupied[0]
+        for index in occupied[1:]:
+            lapse = frames[index].timestamp_seconds - frames[previous].timestamp_seconds
+            if lapse > self.gap_seconds:
+                yield first, previous
+                first = index
+            previous = index
+        yield first, previous
+
+
+def _spots(
+    dropped: dict[Cell, list[tuple[BallCandidate, float]]],
+) -> list[StationarySpot]:
+    """Dropped candidates in touching cells form one spot: an object whose
+    position jitters across a cell edge is reported once."""
+    spots, done = [], set()
+    for start in dropped:
+        if start in done:
+            continue
+        group: list[tuple[BallCandidate, float]] = []
+        done.add(start)
+        pending = [start]
+        while pending:
+            x, y = pending.pop()
+            group.extend(dropped[(x, y)])
+            for near in ((x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                if near in dropped and near not in done:
+                    done.add(near)
+                    pending.append(near)
+        times = [t for _, t in group]
+        spots.append(
+            StationarySpot(
+                round(statistics.median(item.x for item, _ in group), 1),
+                round(statistics.median(item.y for item, _ in group), 1),
+                min(times),
+                max(times),
+                len(group),
+            )
+        )
+    return sorted(spots, key=lambda spot: (-spot.candidates, spot.first_seconds))
+
+
 def sample_ball_candidates(
     path: Path,
     detector: BaseBallDetector,
@@ -82,11 +233,13 @@ def sample_ball_candidates(
     image_width: int,
     image_height: int,
     pitch: PitchFilter,
+    stationary: StationaryFilter,
     limit: int,
     progress: Callable[[int, int | None], None],
 ) -> BallSampling:
-    """Per sampled frame: every candidate, minus those off the pitch, then the
-    `limit` most confident, so an object beside the pitch takes no place."""
+    """Per sampled frame, every candidate minus those off the pitch; then, over
+    the whole video, minus those at a spot where something stayed still; then
+    each frame's `limit` most confident. Neither kind of object takes a place."""
     if stride < 1 or limit < 1:
         raise ValueError("Frame stride and candidate limit must be positive")
     sampled: list[BallFrame] = []
@@ -102,15 +255,22 @@ def sample_ball_candidates(
                 found = detector.detect_all(frame.image)
                 on_pitch = pitch.keep(found)
                 dropped += len(found) - len(on_pitch)
-                strongest = sorted(on_pitch, key=lambda item: -item.confidence)
                 sampled.append(
-                    BallFrame(
-                        frame.number, frame.timestamp_seconds, tuple(strongest[:limit])
-                    )
+                    BallFrame(frame.number, frame.timestamp_seconds, tuple(on_pitch))
                 )
                 estimated += int(frame.timestamp_estimated)
             progress(frames.decoded_frames, frames.total_frames)
-    return BallSampling(sampled, frames.decoded_frames, estimated, dropped)
+    moving, spots = stationary.drop(sampled)
+    strongest = [
+        replace(
+            frame,
+            candidates=tuple(
+                sorted(frame.candidates, key=lambda item: -item.confidence)[:limit]
+            ),
+        )
+        for frame in moving
+    ]
+    return BallSampling(strongest, frames.decoded_frames, estimated, dropped, spots)
 
 
 @dataclass(frozen=True)

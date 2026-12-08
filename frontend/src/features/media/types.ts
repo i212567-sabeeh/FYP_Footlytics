@@ -78,6 +78,6 @@ export interface SystemStatus {
   worker: { status: 'available' | 'busy' | 'unavailable' | 'unknown'; count: number; busy: number; last_heartbeat_seconds_ago: number | null }
 }
 
-export function isActiveJob(job: ProcessingJob): boolean {
+export function isActiveJob(job: Pick<ProcessingJob, 'status'>): boolean {
   return job.status === 'queued' || job.status === 'running'
 }

@@ -1,10 +1,10 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { StatusBadge } from '../../components/StatusBadge'
 import { MatchRow } from '../football/MatchRow'
 import type { FootballMatch, Page } from '../football/types'
 import { QueryState } from '../football/ui'
-import { isActiveJob, JOB_LABELS, type ProcessingJob } from '../media/types'
+import { LatestJobState } from '../media/LatestJobState'
+import type { ProcessingJob } from '../media/types'
 
 export type JobResult = Pick<UseQueryResult<Page<ProcessingJob>>, 'data' | 'error'>
 type MatchesQuery = Pick<UseQueryResult<Page<FootballMatch>>, 'data' | 'error' | 'isPending' | 'refetch'>
@@ -12,12 +12,7 @@ type MatchesQuery = Pick<UseQueryResult<Page<FootballMatch>>, 'data' | 'error' |
 function LatestJob({ result }: { result: JobResult | undefined }) {
   if (result?.error) return <span className="text-xs text-slate-400">Status could not be loaded</span>
   if (!result?.data) return <span className="h-6 w-24 animate-pulse rounded-full bg-slate-800 motion-reduce:animate-none"><span className="sr-only">Loading job status</span></span>
-  const job = result.data.items[0]
-  if (!job) return <span className="text-xs text-slate-400">No processing yet</span>
-  return <span className="flex flex-col items-start gap-1 sm:items-end">
-    <StatusBadge status={job.status} />
-    <span className="text-xs text-slate-400">{JOB_LABELS[job.job_type]}{isActiveJob(job) ? ` · ${job.progress_percent}%` : ''}</span>
-  </span>
+  return <LatestJobState job={result.data.items[0] ?? null} />
 }
 
 /** The match API orders by match date, newest first, so this page of results is

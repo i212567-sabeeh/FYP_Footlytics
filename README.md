@@ -625,7 +625,7 @@ The top bar shows breadcrumbs that name the open match from data already loaded.
 | Screen | What it shows |
 | --- | --- |
 | Home | Record totals, latest matches with their genuine latest job state and role-aware quick actions. |
-| Matches / Match details | Filtered match rows; a match header (teams, format, date, pitch size, video status) and the **processing pipeline**, derived only from the current video's jobs and current-result checks: Not started, Queued, Running, Completed, Completed with warnings, Failed, Cancelled or Needs regeneration, with the next safe step and the existing Run/Retry actions. |
+| Matches / Match details | Filtered match rows, each with its latest job's status, type and progress for roles that may read jobs (from the list request itself, refreshed every 5 s while a listed job is active); a match header (teams, format, date, pitch size, video status) and the **processing pipeline**, derived only from the current video's jobs and current-result checks: Not started, Queued, Running, Completed, Completed with warnings, Failed, Cancelled or Needs regeneration, with the next safe step and the existing Run/Retry actions. |
 | Pitch calibration | A step guide; frame and pitch panels with numbered matching landmarks (frame circles, pitch squares) and X/Y orientation; pitch clicks snap to nearby standard landmarks, and image/pitch points can also be typed; the saved reprojection error, pair count and homography matrix from the backend. |
 | Detection & tracking review | YOLO and ByteTrack saved-frame viewers with processed-frame navigation (buttons, scrubber, typed frame, ←/→, PgUp/PgDn, Home/End), full-resolution inspection, job status and retry. |
 | Match analytics | Overview (KPIs, result availability, at a glance), Tracks (per CV Track ID: coverage banner, metrics table and track details), Team Tactics (data basis, team comparison, metric lists, time series and team centroid paths), Heatmap, Team Assignments, analytics processing and Reports/Exports. |
@@ -773,6 +773,7 @@ missing job.
 | `GET /api/matches/{id}/video/file` | Protected active file; supports byte ranges (206), no public mount |
 | `POST /api/matches/{id}/jobs/video-preparation` | Persist and enqueue; 202 with job record, without waiting for execution |
 | `GET /api/matches/{id}/jobs?offset=0&limit=25` | Scoped paginated history; active jobs first, then newest created |
+| `GET /api/matches?offset=0&limit=25` | Scoped match list. For the roles that may read jobs, each item's `latest_job` (ID, type, status, progress) is the job its history lists first, or null before any job; it is always null for other roles. One query serves the whole page. |
 | `GET /api/jobs/{id}` | Scoped job status, progress, timestamps and safe messages |
 | `POST /api/jobs/{id}/retry` | Retry failed/cancelled job for the active source; 202 |
 | `POST /api/jobs/{id}/cancel` | Match editors: cancel a queued job, or mark a running job abandoned once it has reported no progress for `JOB_RUNNING_STALE_SECONDS`; optional `{"reason"}`; partial outputs are never published; audited |
@@ -1723,9 +1724,12 @@ on SoccerNet broadcast clips. On the SoccerTrack 2022 panorama it had only
 no ball at all. On a live five-minute panorama, a spare ball beside the pitch
 first held the whole track. With such candidates dropped, the rerun followed the
 match ball in part of the clip, but a second stationary object just inside the
-2 m margin held 69 % of the track, and the job warned. The event rules have
-**no ground truth** and were tested only on synthetic positions. Possession,
-passes, turnovers and shot candidates are indications, not validated statistics.
+2 m margin held 69 % of the track, and the job warned. Candidates at a spot
+occupied for a minute or more are now dropped as well; the clip has not been
+rerun with that change yet ([docs/GPU_BALL_RERUN.md](docs/GPU_BALL_RERUN.md)
+reruns it on a GPU laptop). The event rules have **no ground truth** and were
+tested only on synthetic positions. Possession, passes, turnovers and shot
+candidates are indications, not validated statistics.
 
 ## Post-core additions — named players, paths, review and annotated video
 
@@ -1926,9 +1930,7 @@ Never present a controlled stationary QA clip as real player movement evidence.
 - Health is a liveness check. A production deployment still needs its own HTTPS,
   backup and service supervision configuration.
 - Movement paths show measured intervals, not raw trajectory rows: a track's
-  unmeasured stretches are blank, never joined up. The match list shows no
-  per-match processing state (the list API has none and per-row requests were
-  deliberately avoided).
+  unmeasured stretches are blank, never joined up.
 - The annotated video export decodes and re-encodes every frame, so a long match
   takes a while and makes a large file, which the browser buffers before saving
   (lower `VIDEO_EXPORT_MAX_WIDTH` to shrink it). Five minutes of a 4096 × 734

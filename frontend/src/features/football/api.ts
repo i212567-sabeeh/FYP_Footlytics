@@ -10,9 +10,11 @@ export function listRecords<T>(path: string, filters: Filters = {}, signal?: Abo
   })
   return apiRequest<Page<T>>(`${path}?${params}`, { signal })
 }
-export function useRecords<T>(path: string, filters: Filters = {}, enabled = true) {
+export function useRecords<T>(path: string, filters: Filters = {}, enabled = true,
+  pollInterval?: (page: Page<T> | undefined, error: Error | null) => number | false) {
   return useQuery({ queryKey: ['football', path, filters], enabled,
-    queryFn: ({ signal }) => listRecords<T>(path, filters, signal) })
+    queryFn: ({ signal }) => listRecords<T>(path, filters, signal),
+    refetchInterval: pollInterval && ((query) => pollInterval(query.state.data, query.state.error)) })
 }
 export const recordKey = (path: string) => ['football', path] as const
 export function useRecord<T>(path: string) {

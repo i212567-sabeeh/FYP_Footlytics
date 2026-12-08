@@ -548,6 +548,10 @@ added afterwards outside the validated core. Details:
     before the per-frame candidate limit, and a warning when most located
     positions lie off the pitch. Both were added on 2026-12-08 after the live
     run described under Limits.
+  - A stationary candidate filter (`BALL_STATIONARY_SECONDS`, 60 s), also
+    applied before the limit: candidates at a spot occupied for a minute or
+    more, such as an object lying still, are dropped. It was added on
+    2026-12-08 after the rerun described under Limits.
   - A ground-point homography mapping with an `unmapped` status beyond the
     horizon.
   - A versioned CSV bundle, read endpoints, and the experimental **Ball & Events**
@@ -575,7 +579,9 @@ added afterwards outside the validated core. Details:
     outside the pitch are now dropped before tracking (the spare ball lay
     5.8 m out). In the rerun, a second stationary object 1.3 m out, inside
     the margin, held 69 % of the track; the job warned, and the events
-    attributed possession for 7 % of the time. See docs/BALL_AND_EVENTS.md.
+    attributed possession for 7 % of the time. The stationary filter targets
+    that object; the clip has not been rerun with it yet. See
+    docs/BALL_AND_EVENTS.md.
 
 ## Phase 17 — Optional possession/pass/shot inference
 

@@ -334,6 +334,10 @@ export interface BallSummary {
   pitch_length_metres: number
   pitch_width_metres: number
   boundary_tolerance_metres: number
+  /** Candidates left out where something stayed in one place for
+   * stationary_seconds; absent or null in results saved before that filter. */
+  stationary_seconds?: number | null
+  stationary_candidates?: number | null
   ground_assumption: 'ball_on_ground'
   validation: 'experimental'
   artifact_format: 'csv_bundle'

@@ -1,12 +1,20 @@
-"""Ball ground-point mapping: pitch statuses, the calibration horizon and the
-off-pitch candidate filter. Its place before the per-frame limit is covered by
-test_ball_jobs.py."""
+"""Ball ground-point mapping: pitch statuses, the calibration horizon, and the
+off-pitch and stationary candidate filters. Their place before the per-frame
+limit is covered by test_ball_jobs.py."""
+
+import math
 
 import numpy as np
 import pytest
 
-from app.cv.ball_pipeline import PitchFilter, ground_point, map_ball
-from app.cv.ball_tracker import BallCandidate, BallObservation
+from app.cv.ball_pipeline import (
+    PitchFilter,
+    StationaryFilter,
+    StationarySpot,
+    ground_point,
+    map_ball,
+)
+from app.cv.ball_tracker import BallCandidate, BallFrame, BallObservation
 from app.cv.homography import compute_homography, transform_point
 
 # A perspective view: the far touchline (y = 10 px) is shorter than the near one.
@@ -93,3 +101,86 @@ def test_the_ground_point_decides_whether_a_candidate_stays():
     tall = candidate(centre_x, centre_y, size=2 * (bottom_y - centre_y))
     assert PitchFilter(MATRIX, IMAGE, 105, 68, 2.0).keep([tall]) == [tall]
     assert PitchFilter(MATRIX, IMAGE, 105, 68, 1.0).keep([tall]) == []
+
+
+# One sampled frame per second for 100 s; a fixed camera, as calibration needs.
+SECONDS = [float(second) for second in range(100)]
+STILL = (100.3, 50.2)  # An object lying in one place.
+
+
+def frames_at(points_at):
+    """One frame per second; points_at(t) gives that frame's candidate points."""
+    return [
+        BallFrame(index, t, tuple(candidate(x, y) for x, y in points_at(t)))
+        for index, t in enumerate(SECONDS)
+    ]
+
+
+def moving(t):
+    return 10 + 7 * t, 20.0  # The match ball in play.
+
+
+def points(frames):
+    return [[(item.x, item.y) for item in frame.candidates] for frame in frames]
+
+
+def dropped(frames, seconds=60, radius_px=4, gap_seconds=10):
+    _, spots = StationaryFilter(seconds, radius_px, gap_seconds).drop(frames)
+    return sum(spot.candidates for spot in spots)
+
+
+def test_objects_lying_still_are_dropped_and_the_moving_ball_kept():
+    other = (400.0, 60.0)  # A second object, there for the first 70 s.
+    frames = frames_at(lambda t: [STILL, moving(t), *([other] if t < 70 else [])])
+    kept, spots = StationaryFilter(60, 4, 10).drop(frames)
+    assert points(kept) == [[moving(t)] for t in SECONDS]
+    assert [(frame.frame_number, frame.timestamp_seconds) for frame in kept] == [
+        (index, t) for index, t in enumerate(SECONDS)
+    ]
+    assert spots == [
+        StationarySpot(100.3, 50.2, 0.0, 99.0, 100),
+        StationarySpot(400.0, 60.0, 0.0, 69.0, 70),
+    ]
+
+
+def test_a_ball_resting_for_a_set_piece_is_kept():
+    # Still for 45 s, then played on: rests that short are left to the tracker.
+    frames = frames_at(lambda t: [(200.0, 80.0)] if 20 <= t < 65 else [moving(t)])
+    assert StationaryFilter(60, 4, 10).drop(frames) == (frames, [])
+
+
+@pytest.mark.parametrize(("last", "expected"), [(79, 0), (80, 61)])
+def test_a_spot_must_stay_occupied_for_the_whole_duration(last, expected):
+    frames = frames_at(lambda t: [(200.0, 80.0)] if 20 <= t <= last else [])
+    assert dropped(frames) == expected  # 59 s is kept, 60 s dropped.
+
+
+def test_short_lapses_in_detection_do_not_end_a_stay_but_long_ones_do():
+    # Seen every third second, as if players kept walking past: one 99 s stay.
+    assert dropped(frames_at(lambda t: [STILL] if t % 3 == 0 else [])) == 34
+    # Two 40 s stays 21 s apart: neither lasts a minute.
+    split = frames_at(lambda t: [STILL] if t < 40 or t >= 60 else [])
+    assert dropped(split) == 0
+    assert dropped(split, gap_seconds=30) == 80
+
+
+def test_jitter_across_a_grid_edge_stays_one_spot():
+    # 3 px apart (within the 4 px radius), either side of the cell edge x = 100.
+    frames = frames_at(lambda t: [(98.5, 50.0) if t % 2 else (101.5, 50.0)])
+    kept, spots = StationaryFilter(60, 4, 10).drop(frames)
+    assert points(kept) == [[] for _ in SECONDS]
+    assert spots == [StationarySpot(100.0, 50.0, 0.0, 99.0, 100)]
+
+
+def test_zero_seconds_turns_the_filter_off():
+    frames = frames_at(lambda t: [STILL])
+    assert StationaryFilter(0, 4, 10).drop(frames) == (frames, [])
+
+
+@pytest.mark.parametrize(
+    "values",
+    [(-1, 4, 10), (60, 0, 10), (60, 4, 0), (math.nan, 4, 10), (60, math.inf, 10)],
+)
+def test_invalid_stationary_settings_are_rejected(values):
+    with pytest.raises(ValueError):
+        StationaryFilter(*values)

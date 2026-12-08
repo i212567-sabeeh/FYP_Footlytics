@@ -1,17 +1,23 @@
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.auth.club_access import ensure_club_access, match_scope
+from app.auth.club_access import (
+    STAFF_ROLES,
+    ensure_club_access,
+    has_roles,
+    match_scope,
+)
 from app.core.domain import MatchFormat
 from app.models.football import Match, Team
 from app.models.user import User
-from app.schemas.football import MatchCreate, MatchRead, MatchUpdate
+from app.schemas.football import MatchCreate, MatchListItem, MatchUpdate
 from app.services.domain_common import (
     DomainError,
     apply_changes,
     commit_record,
     page_results,
 )
+from app.services.job_listing import latest_jobs
 from app.services.team_service import get_team
 
 
@@ -49,7 +55,13 @@ def list_matches(
         statement = statement.where(Match.match_format == match_format)
     if archived is not None:
         statement = statement.where(Match.is_archived == archived)
-    return page_results(session, statement, MatchRead, offset, limit)
+    page = page_results(session, statement, MatchListItem, offset, limit)
+    # The same roles as the job endpoints, so the list reveals no more.
+    if page.items and has_roles(user, STAFF_ROLES):
+        latest = latest_jobs(session, [item.id for item in page.items])
+        for item in page.items:
+            item.latest_job = latest.get(item.id)
+    return page
 
 
 def validate_teams(

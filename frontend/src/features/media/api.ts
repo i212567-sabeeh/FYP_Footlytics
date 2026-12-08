@@ -18,7 +18,7 @@ export function useVideoUploading(matchId: number) {
 
 /** Network and server failures can be brief, so an active job keeps polling
  * through them; a rejected request (4xx) needs user attention instead. */
-function canKeepPolling(error: Error | null) {
+export function canKeepPolling(error: Error | null) {
   return !(error instanceof ApiError && error.status >= 400 && error.status < 500)
 }
 

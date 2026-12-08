@@ -19,6 +19,7 @@ from app.core.domain import (
     MatchFormat,
     Position,
 )
+from app.core.jobs import JobStatus, JobType
 
 Identifier = Annotated[int, Field(gt=0, le=2**63 - 1)]
 Name = Annotated[
@@ -262,3 +263,17 @@ class MatchRead(ReadModel):
     created_by: UserReference
     created_at: datetime
     updated_at: datetime
+
+
+class MatchLatestJob(ReadModel):
+    """The first job in the match's job list: an active one, else the newest."""
+
+    id: int
+    job_type: JobType
+    status: JobStatus
+    progress_percent: int
+
+
+class MatchListItem(MatchRead):
+    # Only for roles that may read jobs; None for others or before any job.
+    latest_job: MatchLatestJob | None = None

@@ -153,6 +153,26 @@ class Settings(BaseSettings):
     ball_pitch_margin_metres: float = Field(
         default=2.0, ge=0, le=50, allow_inf_nan=False
     )
+    # Candidates at a spot where candidates keep appearing for at least
+    # BALL_STATIONARY_SECONDS are dropped before the path is chosen too: with a
+    # fixed camera an object lying still stays on the same pixels, while the
+    # match ball moves. On the same panorama an object 1.3 m beyond the
+    # touchline, inside the margin above, was seen for the whole clip and held
+    # 69% of the track. The match ball rests at set pieces, but rarely for a
+    # minute, and then it is out of play. Positions within
+    # BALL_STATIONARY_RADIUS_PX count as one spot (that object's detected
+    # position moved by under 1 px); detection lapses up to
+    # BALL_STATIONARY_GAP_SECONDS (a player walking past) do not end a stay.
+    # 0 seconds turns the filter off.
+    ball_stationary_seconds: float = Field(
+        default=60, ge=0, le=3600, allow_inf_nan=False
+    )
+    ball_stationary_radius_px: float = Field(
+        default=4, gt=0, le=100, allow_inf_nan=False
+    )
+    ball_stationary_gap_seconds: float = Field(
+        default=10, gt=0, le=600, allow_inf_nan=False
+    )
     # Warn when the tracked ball covers less than this share of sampled frames.
     ball_low_coverage_warning: float = Field(
         default=0.5, ge=0, le=1, allow_inf_nan=False

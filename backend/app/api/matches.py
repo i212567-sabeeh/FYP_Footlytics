@@ -5,13 +5,20 @@ from app.auth.club_access import MatchEditor
 from app.auth.dependencies import CurrentUser
 from app.core.domain import MatchFormat
 from app.database.dependencies import DatabaseSession
-from app.schemas.football import Identifier, MatchCreate, MatchRead, MatchUpdate, Page
+from app.schemas.football import (
+    Identifier,
+    MatchCreate,
+    MatchListItem,
+    MatchRead,
+    MatchUpdate,
+    Page,
+)
 from app.services import match_service
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
 
-@router.get("", response_model=Page[MatchRead])
+@router.get("", response_model=Page[MatchListItem])
 def list_matches(
     session: DatabaseSession,
     user: CurrentUser,

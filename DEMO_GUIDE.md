@@ -156,8 +156,10 @@ weaker ([README validation summary](README.md#validation-summary)):
   truth exists. No xG is computed ([details](docs/BALL_AND_EVENTS.md)). On the
   live five-minute panorama a spare ball beside the pitch held the whole ball
   track; with off-pitch candidates dropped, a second object just inside the 2 m
-  margin still held 69 % of it, and the job warned. Compare the tab's "On the
-  pitch" count with the mapped positions before presenting a track.
+  margin still held 69 % of it, and the job warned. A filter for objects lying
+  still in one spot has since been added, but that clip has not been rerun with
+  it. Compare the tab's "On the pitch" count with the mapped positions before
+  presenting a track.
 - Visible-team geometry is descriptive and does not infer tactical quality.
 - Player names come only from staff links; a link names one track, and a player
   whose identity switched to another track is not followed there.

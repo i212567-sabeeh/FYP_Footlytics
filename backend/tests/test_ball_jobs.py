@@ -82,6 +82,15 @@ class CandidateListDetector(BaseBallDetector):
 # filter it outscores the moving match ball below and holds the whole track.
 SPARE_BALL = BallCandidate(32, 46, 0.95, BALL_SIZE)
 MATCH_BALL = [BallCandidate(x, 10, 0.8, BALL_SIZE) for x in (20, 22, 24, 26)]
+# Summary fields that jobs saved before each candidate filter do not have.
+PITCH_KEYS = ("off_pitch_candidates", "pitch_margin_metres")
+STATIONARY_KEYS = (
+    "stationary_seconds",
+    "stationary_radius_px",
+    "stationary_gap_seconds",
+    "stationary_candidates",
+    "stationary_spots",
+)
 
 
 def use_detector(monkeypatch, settings, points=None, detector=None):
@@ -220,6 +229,45 @@ def test_a_ball_beside_the_pitch_cannot_capture_the_track(
     assert [row["pixel_x"] for row in rows] == [20, 22, 24, 26]
 
 
+def test_an_object_lying_still_on_the_pitch_cannot_capture_the_track(
+    client, source_video, calibrated, coach_headers, queue, settings, monkeypatch
+):
+    # On the pitch, steady and more confident than the moving match ball.
+    still = BallCandidate(40, 30, 0.95, BALL_SIZE)
+    frames = [[still, ball] for ball in MATCH_BALL]
+    use_detector(monkeypatch, settings, detector=CandidateListDetector(frames))
+    settings.ball_max_candidates = 1  # The filter runs before the limit.
+    # The clip lasts 0.3 s, so a stay counts from 0.2 s here (60 s by default),
+    # and the match ball's 2 px steps need cells smaller than that.
+    settings.ball_stationary_seconds = 0.2
+    settings.ball_stationary_radius_px = 0.5
+    match_id = source_video[0].match_id
+    job = enqueue(client, match_id, coach_headers)
+    worker.track_match_ball(job["id"], 0)
+
+    saved = client.get(f"/api/jobs/{job['id']}", headers=coach_headers).json()
+    assert saved["status"] == "completed", saved
+    summary = saved["ball_summary"]
+    assert {key: summary[key] for key in STATIONARY_KEYS} == {
+        "stationary_seconds": 0.2,
+        "stationary_radius_px": 0.5,
+        "stationary_gap_seconds": 10.0,
+        "stationary_candidates": 4,
+        "stationary_spots": [
+            {
+                "pixel_x": 40.0,
+                "pixel_y": 30.0,
+                "first_seconds": 0.0,
+                "last_seconds": pytest.approx(0.3),
+                "candidates": 4,
+            }
+        ],
+    }
+    assert (summary["total_candidates"], summary["inside_frames"]) == (4, 4)
+    rows = get(client, match_id, coach_headers, "/positions").json()["items"]
+    assert [row["pixel_x"] for row in rows] == [20, 22, 24, 26]
+
+
 def test_a_track_mostly_off_the_pitch_completes_with_a_warning(
     client, source_video, calibrated, coach_headers, queue, settings, monkeypatch
 ):
@@ -240,6 +288,12 @@ def test_a_track_mostly_off_the_pitch_completes_with_a_warning(
     )
 
 
+@pytest.mark.parametrize(
+    "missing",
+    # Saved before the pitch filter (like live job 29), or after it but before
+    # the stationary filter (like live job 33).
+    [PITCH_KEYS + STATIONARY_KEYS, STATIONARY_KEYS],
+)
 def test_summaries_saved_before_the_pitch_filter_are_still_served(
     client,
     session,
@@ -249,6 +303,7 @@ def test_summaries_saved_before_the_pitch_filter_are_still_served(
     queue,
     settings,
     monkeypatch,
+    missing,
 ):
     use_detector(monkeypatch, settings, [(20, 10), (22, 10), (24, 10), (26, 10)])
     match_id = source_video[0].match_id
@@ -257,17 +312,15 @@ def test_summaries_saved_before_the_pitch_filter_are_still_served(
     session.expire_all()
     row = session.get(ProcessingJob, job["id"])
     older = dict(row.ball_summary)
-    del older["off_pitch_candidates"], older["pitch_margin_metres"]
+    for key in missing:
+        del older[key]
     row.ball_summary = older
     session.commit()
 
     response = get(client, match_id, coach_headers)
     assert response.status_code == 200, response.text
     summary = response.json()["summary"]
-    assert (summary["off_pitch_candidates"], summary["pitch_margin_metres"]) == (
-        None,
-        None,
-    )
+    assert {key: summary[key] for key in missing} == dict.fromkeys(missing)
 
 
 def test_calibration_changes_make_results_stale_and_queued_jobs_fail(

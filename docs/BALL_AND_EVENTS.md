@@ -27,13 +27,34 @@ makes the result stale.
 2. **Pitch filter.** Each candidate's ground point (the bottom of its box) is
    mapped through the calibration. Candidates more than
    `BALL_PITCH_MARGIN_METRES` outside the touch or goal lines, or beyond the
-   calibration's horizon, are dropped. Only then are the `BALL_MAX_CANDIDATES`
-   most confident kept for the frame, so a spare ball lying beyond the margin
-   neither takes one of those places nor can be chosen; one nearer the lines
-   still can. A ball out of play beyond the margin is not tracked either. The
-   summary records the margin and the number of candidates dropped
-   (`pitch_margin_metres`, `off_pitch_candidates`).
-3. **Path.** One global pass keeps at most one candidate per frame
+   calibration's horizon, are dropped, so a spare ball lying beyond the margin
+   cannot be chosen; one nearer the lines can, unless step 3 drops it. A ball
+   out of play beyond the margin is not tracked either. The summary records the
+   margin and the number of candidates dropped (`pitch_margin_metres`,
+   `off_pitch_candidates`).
+3. **Stationary filter.** The camera is fixed, as calibration requires, so an
+   object lying still stays on the same pixels while the match ball moves.
+   Candidate positions are grouped on a grid of `BALL_STATIONARY_RADIUS_PX`
+   cells, and a candidate's spot is its cell and the eight around it.
+   Candidates less than that distance apart in x and in y always share a spot,
+   and some up to twice as far apart do. A stay is a run of sampled frames with
+   a candidate at the spot, in which detection may lapse for up to
+   `BALL_STATIONARY_GAP_SECONDS`, as when a player walks past. The candidates
+   of a stay lasting at least `BALL_STATIONARY_SECONDS`, first to last, are
+   dropped; 0 turns the filter off. Only then are the `BALL_MAX_CANDIDATES`
+   most confident kept for each frame, so neither filtered kind of object
+   takes one of those places. The summary records the three settings, the
+   number of candidates dropped (`stationary_candidates`) and the ten spots
+   with the most (`stationary_spots`: median image position, first and last
+   time, count).
+   - The match ball rests at set pieces too. A rest shorter than a minute is
+     left to the tracker. A longer one, such as a long injury stoppage, is
+     dropped, while the ball is out of play.
+   - The match ball passing next to a still object can lose a sample or two
+     with it; the path bridges those or leaves them missing.
+   - Nothing stays a minute in a shorter clip, so the filter never acts on the
+     6–10 s evaluation clips.
+4. **Path.** One global pass keeps at most one candidate per frame
    (`app/cv/ball_tracker.py`):
    - A chosen candidate earns its confidence.
    - Consecutive choices link when they are at most `BALL_MAX_GAP_SECONDS` apart
@@ -44,7 +65,7 @@ makes the result stale.
      dropped.
    - Frames between linked detections are interpolated linearly. Nothing is
      extrapolated.
-4. **Pitch position.** The bottom of the ball box is mapped through the
+5. **Pitch position.** The bottom of the ball box is mapped through the
    calibration homography. This assumes the ball is on the ground: a ball in the
    air is placed beyond its true position, and the error grows with its height.
    Each position is `inside`, `near_boundary` (within the boundary tolerance),
@@ -143,8 +164,9 @@ fixed, calibrated camera, which is usually such a wide view. Expect partial
 ball tracks, and so partial possession and events. A football-specific ball
 detector would be the next improvement; none was trained here.
 
-**Objects beside the pitch captured the track; off-pitch candidates are now
-dropped.** The global pass favours continuous, confident candidates, and the
+**Objects beside the pitch captured the track; off-pitch and stationary
+candidates are now dropped.** The global pass favours continuous, confident
+candidates, and the
 pitch boundary used to be applied only after tracking. On the live five-minute
 panorama (see "What was verified"), a spare ball lying 5.8 m beyond the near
 touchline was detected in every sampled frame and held the track for 99 % of
@@ -153,15 +175,18 @@ it, while the job reported full coverage and no warning. The pitch filter
 goal mouth and the ~0.9 m touchline calibration error. In the rerun the filter
 removed that ball, and the track followed the match ball for part of the clip.
 But a second stationary object, 1.3 m beyond the same touchline and so inside
-the margin, held 69 % of the located positions, and the job warned. Such an
-object, or one on the pitch, can still be chosen, so coverage is not evidence
-of a correct track: compare `inside_frames` with `mapped_frames`. Stationary
-candidates are not rejected, because the match ball also stands still at set
-pieces. Both objects here lay at one point for the whole clip, far longer than
-any set piece; rejecting such persistent points is a possible next step and is
-not implemented. The evaluation above runs the detector with its own limit and
-scores image pixels without a calibration, so the filter does not change its
-numbers.
+the margin, held 69 % of the located positions, and the job warned. Coverage
+is therefore not evidence of a correct track: compare `inside_frames` with
+`mapped_frames`. Both objects lay at one point for the whole clip, far longer
+than any set piece, so the stationary filter (step 3) was added next. The
+tracked positions on the second object moved by at most 0.73 px over the clip,
+and those on the spare ball by 0.22 px, so each object stays in one 4 px spot.
+The filter's effect on this clip is not measured yet: the ball job must run
+again, which took 1 h 20 min on the CPU ([GPU_BALL_RERUN.md](GPU_BALL_RERUN.md)
+runs it on a GPU laptop). An object that moves now and then, or rests for less
+than a minute, can still be chosen. The evaluation above runs the detector with
+its own limit, scores image pixels without a calibration, and uses clips
+shorter than a minute, so neither filter changes its numbers.
 
 Reproduce, from the repository root in the WSL environment:
 
@@ -248,13 +273,16 @@ All are read from the root `.env`. Restart the API and worker after a change.
 | `BALL_CONFIDENCE` | `0.1` | Lowest candidate confidence kept |
 | `BALL_FRAME_STRIDE` | `2` | Sample every Nth decoded frame |
 | `BALL_TILING` | `auto` | Tile frames wider than twice their height; `off` disables |
-| `BALL_MAX_CANDIDATES` | `5` | Candidates kept per frame, after the pitch filter |
+| `BALL_MAX_CANDIDATES` | `5` | Candidates kept per frame, after the pitch and stationary filters |
 | `BALL_MAX_SPEED_WIDTHS_PER_SECOND` | `1.0` | Fastest plausible ball, in frame widths per second |
 | `BALL_JITTER_PX` | `10` | Distance allowed regardless of time |
 | `BALL_MAX_GAP_SECONDS` | `1.0` | Longest gap linked and interpolated (chosen by sweep) |
 | `BALL_RESTART_PENALTY` | `2.0` | Cost of starting a new segment (chosen by sweep) |
 | `BALL_MIN_SEGMENT_DETECTIONS` | `3` | Shorter segments are dropped |
 | `BALL_PITCH_MARGIN_METRES` | `2.0` | Candidates further outside the lines (0–50) are dropped before tracking |
+| `BALL_STATIONARY_SECONDS` | `60` | Candidates at a spot occupied this long (0–3600) are dropped before tracking; 0 turns this off |
+| `BALL_STATIONARY_RADIUS_PX` | `4` | Grid cell size for a spot; positions closer in x and y share it |
+| `BALL_STATIONARY_GAP_SECONDS` | `10` | Longest detection lapse within one stay at a spot |
 | `BALL_LOW_COVERAGE_WARNING` | `0.5` | Warn below this located share |
 | `BALL_LOW_INSIDE_WARNING` | `0.5` | Warn below this share of located positions on the pitch |
 | `EVENT_CONTROL_RADIUS_METRES` | `2.0` | Control distance from a player's ground point |
@@ -370,3 +398,12 @@ refused while ball or event jobs exist.
   - The filter removed the spare ball and let the match ball be followed for
     part of the clip, but an object inside the margin still held most of the
     track. Coverage stayed near 1.0, so the warning, not coverage, flagged it.
+- **Stationary filter (2026-12-08, after the rerun):** unit tests on synthetic
+  frames show that objects lying still for 70 s and 100 s are dropped while the
+  moving ball is kept, and that a 45 s rest is kept. They also cover the
+  60 s boundary, lapses shorter and longer than the gap, jitter across a grid
+  edge reported as one spot, the off switch and invalid settings. A job test
+  shows that a confident object lying still on the pitch neither takes the
+  only candidate place of a frame nor holds the track, and that summaries saved
+  before either filter still load. Its effect on match 5 is not measured: the
+  ball job has not been run again with it.

@@ -69,6 +69,9 @@ function BallView({ data }: { data: BallResult }) {
     </dl>
     {summary.timestamp_fallback_frames > 0 && <Note icon={TriangleAlert} tone="amber">
       {count(summary.timestamp_fallback_frames)} sampled frames had no usable video timestamp; their times were estimated from the frame rate.</Note>}
+    {summary.stationary_candidates ? <Note icon={ListFilter}>
+      {count(summary.stationary_candidates)} ball candidates were left out where something stayed in one place
+      for {metric(summary.stationary_seconds, 's', 0)} or longer, such as a spare ball or a marker.</Note> : null}
   </>
 }
 

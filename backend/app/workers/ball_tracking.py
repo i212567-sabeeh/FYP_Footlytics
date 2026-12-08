@@ -1,9 +1,10 @@
 """Experimental ball tracking (Phase 16) on the existing durable job queue.
 
 Pretrained COCO "sports ball" candidates are sampled at BALL_FRAME_STRIDE.
-Those well outside the calibrated pitch are dropped; the rest are linked into
-one physically plausible path and mapped to pitch metres with the saved
-calibration. Core player analytics never depend on this job.
+Those well outside the calibrated pitch, or at a spot where something stayed
+still for a minute, are dropped; the rest are linked into one physically
+plausible path and mapped to pitch metres with the saved calibration. Core
+player analytics never depend on this job.
 """
 
 import logging
@@ -15,14 +16,24 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.jobs import JobStatus, JobType
 from app.cv.ball_detector import YoloBallDetector, tile_windows
-from app.cv.ball_pipeline import PitchFilter, map_ball, sample_ball_candidates
+from app.cv.ball_pipeline import (
+    PitchFilter,
+    StationaryFilter,
+    map_ball,
+    sample_ball_candidates,
+)
 from app.cv.ball_tracker import BallTrackParameters, track_ball
 from app.cv.detector import DetectionError
 from app.database.base import utc_now
 from app.database.session import create_database_engine, create_session_factory
 from app.models.football import Match
 from app.models.media import MatchVideo, ProcessingJob
-from app.schemas.ball import BallPosition, BallSummary
+from app.schemas.ball import (
+    STATIONARY_SPOTS_SHOWN,
+    BallPosition,
+    BallStationarySpot,
+    BallSummary,
+)
 from app.services.ball_artifacts import BallArtifacts
 from app.services.detection_inputs import current_calibration, snapshot
 from app.services.domain_common import DomainError
@@ -149,6 +160,11 @@ def _track(session: Session, job_id: int, attempt: int, settings: Settings) -> N
         on_pitch = PitchFilter(matrix, image_points, length, pitch_width, margin)
     except ValueError as error:
         raise DetectionError(UNSAFE_MAPPING) from error
+    stationary = StationaryFilter(
+        settings.ball_stationary_seconds,
+        settings.ball_stationary_radius_px,
+        settings.ball_stationary_gap_seconds,
+    )
     detector = YoloBallDetector(settings)
     _running(session, job_id, attempt, current_stage="detecting_ball")
     last_percent, last_update = -5, time.monotonic()
@@ -171,6 +187,7 @@ def _track(session: Session, job_id: int, attempt: int, settings: Settings) -> N
         image_width=width,
         image_height=height,
         pitch=on_pitch,
+        stationary=stationary,
         limit=settings.ball_max_candidates,
         progress=progress,
     )
@@ -256,6 +273,16 @@ def _track(session: Session, job_id: int, attempt: int, settings: Settings) -> N
             boundary_tolerance_metres=settings.pitch_boundary_tolerance_metres,
             pitch_margin_metres=margin,
             off_pitch_candidates=sampling.off_pitch_candidates,
+            stationary_seconds=stationary.seconds,
+            stationary_radius_px=stationary.radius_px,
+            stationary_gap_seconds=stationary.gap_seconds,
+            stationary_candidates=sum(
+                spot.candidates for spot in sampling.stationary_spots
+            ),
+            stationary_spots=[
+                BallStationarySpot.model_validate(spot)
+                for spot in sampling.stationary_spots[:STATIONARY_SPOTS_SHOWN]
+            ],
         )
         relative_path = artifact.publish()
         stored = {

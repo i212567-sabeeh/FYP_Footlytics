@@ -60,14 +60,34 @@ class BallPosition(ReadModel):
         return self
 
 
+STATIONARY_SPOTS_SHOWN = 10  # Job lists carry the summary: keep it small.
+
+
+class BallStationarySpot(ReadModel):
+    """Where the stationary filter dropped candidates: their median image
+    position, the first and last time one was dropped there, and how many."""
+
+    pixel_x: Finite
+    pixel_y: Finite
+    first_seconds: Nonnegative
+    last_seconds: Nonnegative
+    candidates: Annotated[int, Field(ge=1)]
+
+    @model_validator(mode="after")
+    def ordered(self) -> Self:
+        if self.last_seconds < self.first_seconds:
+            raise ValueError("A stationary spot cannot end before it starts")
+        return self
+
+
 class BallSummary(ReadModel):
     processed_frames: Count  # Sampled frames: one position row each.
     decoded_frames: Count
     frame_stride: Annotated[int, Field(ge=1)]
     frame_width: Annotated[int, Field(gt=0)]
     frame_height: Annotated[int, Field(gt=0)]
-    # Candidates the tracker could choose from: on the pitch (or within the margin)
-    # and within the per-frame limit.
+    # Candidates the tracker could choose from: on the pitch (or within the margin),
+    # not at a stationary spot, and within the per-frame limit.
     candidate_frames: Count  # Sampled frames with at least one candidate.
     total_candidates: Count
     detected_frames: Count
@@ -99,6 +119,18 @@ class BallSummary(ReadModel):
     # total_candidates. None: a job from before this filter.
     pitch_margin_metres: Nonnegative | None = None
     off_pitch_candidates: Count | None = None
+    # Candidates at a spot where something stayed still for stationary_seconds
+    # (0: the filter was off) are dropped before the limit too. The spots list
+    # holds the (at most STATIONARY_SPOTS_SHOWN) spots with the most of them.
+    # None: a job from before this filter.
+    stationary_seconds: Nonnegative | None = None
+    stationary_radius_px: Positive | None = None
+    stationary_gap_seconds: Positive | None = None
+    stationary_candidates: Count | None = None
+    stationary_spots: (
+        Annotated[list[BallStationarySpot], Field(max_length=STATIONARY_SPOTS_SHOWN)]
+        | None
+    ) = None
     ground_assumption: Literal["ball_on_ground"] = "ball_on_ground"
     validation: Literal["experimental"] = "experimental"
     artifact_format: Literal["csv_bundle"] = "csv_bundle"
@@ -125,6 +157,8 @@ class BallSummary(ReadModel):
             )
             > 1e-9
             or self.pitch_width_metres > self.pitch_length_metres
+            or sum(spot.candidates for spot in self.stationary_spots or ())
+            > (self.stationary_candidates or 0)
         ):
             raise ValueError("Inconsistent ball-tracking summary")
         return self

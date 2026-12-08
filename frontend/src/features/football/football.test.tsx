@@ -81,6 +81,65 @@ describe('match form integrity', () => {
   })
 })
 
+describe('processing state on the match list', () => {
+  const listMatch = (id: number, title: string, latest_job: FootballMatch['latest_job']): FootballMatch => ({
+    id, title, club_id: 1, club, team_a_id: 1, team_b_id: 2, team_a: teams[0]!, team_b: teams[1]!, match_format: '11v11',
+    match_date: '2026-09-01T12:00:00Z', pitch_length_metres: 105, pitch_width_metres: 68, venue: null, notes: null,
+    is_archived: false, created_by_user_id: 1, created_by: { id: 1, full_name: 'Test Coach' }, created_at: '', updated_at: '', latest_job,
+  })
+  const MATCHES = [
+    listMatch(1, 'Running fixture', { id: 7, job_type: 'ball_tracking', status: 'running', progress_percent: 45 }),
+    listMatch(2, 'Finished fixture', { id: 3, job_type: 'match_report', status: 'completed', progress_percent: 100 }),
+    listMatch(3, 'New fixture', null),
+  ]
+  let listed: FootballMatch[] = []
+  const listRequests = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/matches?')).length
+  async function row(title: string) {
+    return within((await screen.findByRole('link', { name: title })).closest('li')!)
+  }
+  function mockList(current = user) {
+    mockApi(current)
+    const fallback = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (url, init) => String(url).startsWith('/api/matches?') ? response(page(listed)) : fallback(url, init))
+  }
+  beforeEach(() => { listed = structuredClone(MATCHES); mockList() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it("shows staff each match's latest job from the list response alone", async () => {
+    renderApp('/matches')
+    const running = await row('Running fixture')
+    expect(running.getByText('Processing')).toBeVisible()
+    expect(running.getByText('Ball tracking (experimental) · 45%')).toBeVisible()
+    const finished = await row('Finished fixture')
+    expect(finished.getByText('Completed')).toBeVisible()
+    expect(finished.getByText('Match PDF report')).toBeVisible()
+    expect((await row('New fixture')).getByText('No processing yet')).toBeVisible()
+    expect(fetchMock.mock.calls.some(([url]) => /\/api\/matches\/\d+\/jobs/.test(String(url)))).toBe(false)
+  })
+
+  it('shows no processing state to roles that cannot read jobs', async () => {
+    mockList({ ...user, roles: ['player'] })
+    renderApp('/matches')
+    expect(await screen.findByRole('link', { name: 'Running fixture' })).toBeVisible()
+    expect(screen.queryByText('Processing')).not.toBeInTheDocument()
+    expect(screen.queryByText('No processing yet')).not.toBeInTheDocument()
+  })
+
+  it('refreshes the list while a listed job is active and stops once none is', async () => {
+    // Fake timers drive the poll; shouldAdvanceTime keeps Testing Library's own waits running.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderApp('/matches')
+    await screen.findByText('Ball tracking (experimental) · 45%')
+    expect(listRequests()).toBe(1)
+    listed = listed.map((match) => match.id === 1 ? { ...match, latest_job: { ...match.latest_job!, status: 'completed', progress_percent: 100 } } : match)
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    await waitFor(() => expect(listRequests()).toBe(2))
+    expect(await screen.findByText('Ball tracking (experimental)')).toBeVisible()
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000) })
+    expect(listRequests()).toBe(2)
+  })
+})
+
 describe('scoped football screens', () => {
   it('renders API totals rather than the current page size', async () => {
     fetchMock.mockImplementation(async (url) => String(url) === '/api/auth/me' ? response(user) : response(page([], 47)))

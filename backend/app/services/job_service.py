@@ -26,6 +26,7 @@ from app.services.detection_inputs import current_calibration, snapshot
 from app.services.domain_common import DomainError, page_results
 from app.services.event_inputs import current_event_inputs
 from app.services.export_inputs import capture_export
+from app.services.job_listing import job_order
 from app.services.match_service import get_match
 from app.services.report_inputs import capture_inputs
 from app.services.result_inputs import current_result
@@ -105,13 +106,7 @@ def list_jobs(session: Session, user: User, match_id: int, offset: int, limit: i
     statement = (
         select(ProcessingJob)
         .where(ProcessingJob.match_id == match_id)
-        # A retried historical job must stay on the first page while active so
-        # monitoring does not miss it behind newer terminal jobs.
-        .order_by(
-            case((ProcessingJob.status.in_(ACTIVE_JOB_STATUSES), 0), else_=1),
-            ProcessingJob.created_at.desc(),
-            ProcessingJob.id.desc(),
-        )
+        .order_by(*job_order())
     )
     return page_results(session, statement, ProcessingJobRead, offset, limit)
 

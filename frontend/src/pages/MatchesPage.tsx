@@ -7,10 +7,17 @@ import { ClubPicker, TeamFilter } from '../features/football/forms'
 import { MatchForm, type MatchValue } from '../features/football/MatchForm'
 import { MatchHeader } from '../features/football/MatchHeader'
 import { MatchRow } from '../features/football/MatchRow'
-import type { FootballMatch } from '../features/football/types'
+import type { FootballMatch, Page } from '../features/football/types'
 import { Empty, ErrorMessage, Field, Heading, Pager, QueryState } from '../features/football/ui'
 import { useCapabilities, useSave } from '../features/football/hooks'
+import { canKeepPolling } from '../features/media/api'
+import { LatestJobState } from '../features/media/LatestJobState'
 import { MatchMediaSections } from '../features/media/MatchMediaSections'
+import { isActiveJob } from '../features/media/types'
+
+// The list carries each match's latest job; refresh it while one is active.
+const pollWhileActive = (page: Page<FootballMatch> | undefined, error: Error | null) =>
+  canKeepPolling(error) && page?.items.some((item) => item.latest_job && isActiveJob(item.latest_job)) ? 5000 : false
 
 export function MatchesPage() {
   const [params, setParams] = useSearchParams()
@@ -18,8 +25,9 @@ export function MatchesPage() {
   const [format, setFormat] = useState('')
   const [archived, setArchived] = useState('false')
   const [offset, setOffset] = useState(0)
-  const { match } = useCapabilities()
-  const matches = useRecords<FootballMatch>('matches', { club_id: club, team_id: team, match_format: format, archived, offset, limit: 25 })
+  const { match, analytics: readsJobs } = useCapabilities()
+  const matches = useRecords<FootballMatch>('matches', { club_id: club, team_id: team, match_format: format, archived, offset, limit: 25 },
+    true, pollWhileActive)
   const filtered = Boolean(club || team || format || archived !== 'false')
   function clearFilters() { setParams({}); setFormat(''); setArchived('false'); setOffset(0) }
   return <section>
@@ -41,6 +49,7 @@ export function MatchesPage() {
       {matches.data.items.length ? <ul className="panel divide-y divide-line px-5 py-0">
         {matches.data.items.map((item) => <MatchRow key={item.id} match={item}>
           <span className="text-xs tabular-nums text-slate-400">Pitch {item.pitch_length_metres} × {item.pitch_width_metres} m</span>
+          {readsJobs && item.latest_job !== undefined && <LatestJobState job={item.latest_job} />}
         </MatchRow>)}
       </ul> : <Empty>No matches found for these filters.</Empty>}
       <Pager total={matches.data.total} offset={offset} onChange={setOffset} />

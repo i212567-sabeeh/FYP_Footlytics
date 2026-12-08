@@ -761,6 +761,7 @@ describe('experimental ball tracking and match events', () => {
     expect(ball.getByText('102 of 150 sampled frames.')).toBeVisible()
     expectMetric(ball, 'On the pitch', '97')
     expect(ball.getByText('yolo11n.pt at 1280 px')).toBeVisible()
+    expect(ball.queryByText(/were left out/)).not.toBeInTheDocument() // Saved before that filter.
     const events = panel('Possession and events')
     await waitFor(() => expect(term(events, 'Possession coverage')).toHaveTextContent('75.0%'))
     expect(term(events, 'Passes')).toHaveTextContent('2')
@@ -775,6 +776,14 @@ describe('experimental ball tracking and match events', () => {
     expect(within(rows[1]!).getAllByRole('cell')[3]).toHaveTextContent('Track 17Team B')
     expect(within(rows[2]!).getAllByRole('cell').at(-1)).toHaveTextContent('18.3 m/s, 10.0 m from goal')
     expect(requests(/\/events\/items\?/).map(([url]) => new URL(String(url), 'http://localhost').searchParams.has('event_type'))).toEqual([false])
+  })
+  it('says how many ball candidates the stationary filter left out', async () => {
+    const summary = { ...fixture.ball.summary, stationary_seconds: 60, stationary_candidates: 2580 }
+    fetchMock.mockImplementation((input, options) => String(input).endsWith('/ball')
+      ? Promise.resolve(json({ ...fixture.ball, summary })) : defaultApi(input, options))
+    renderPage(); await openTab('Ball & Events')
+    expect(await panel('Ball track').findByText('2,580 ball candidates were left out where something stayed in one place '
+      + 'for 60 s or longer, such as a spare ball or a marker.')).toBeVisible()
   })
   it('filters inferred events by type through the API and says when none were inferred', async () => {
     fetchMock.mockImplementation((input, options) => String(input).includes('event_type=turnover')
