@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, ImageOff, Keyboard, LoaderCircle, Maximize2, Minimize2 } from 'lucide-react'
+import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, ImageOff, Keyboard, LoaderCircle, Maximize2, Minimize2, MousePointerClick } from 'lucide-react'
 import { ErrorMessage, Field, QueryState } from '../football/ui'
-import { loadReviewFrame, reviewKey } from './api'
+import { loadOverlayFrame, loadReviewFrame, reviewKey } from './api'
+import { BoxOverlay, FollowPanel, OverlayDetails } from './BoxOverlay'
 import { frameAt, frameRange, isProcessedFrame, positionOf } from './frames'
 import type { ReviewFrame, ReviewKind, ReviewSummary } from './types'
 
@@ -11,7 +12,10 @@ import type { ReviewFrame, ReviewKind, ReviewSummary } from './types'
 const SETTLE_MS = 200
 const KEY_STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, PageUp: -10, PageDown: 10 }
 
-function PreviewImage({ frame, kind, actualSize }: { frame: ReviewFrame; kind: ReviewKind; actualSize: boolean }) {
+/** A frame shared with the other viewer: each new choice has a new version. */
+export interface FrameSync { frame: number | null; version: number; onFrame: (frame: number) => void }
+
+function PreviewImage({ frame, alt, actualSize, children }: { frame: ReviewFrame; alt: string; actualSize: boolean; children?: ReactNode }) {
   const image = useRef<HTMLImageElement>(null)
   const [error, setError] = useState<Error | null>(null)
   useEffect(() => {
@@ -19,15 +23,17 @@ function PreviewImage({ frame, kind, actualSize }: { frame: ReviewFrame; kind: R
     if (image.current) image.current.src = url
     return () => URL.revokeObjectURL(url)
   }, [frame.blob])
+  const img = <img ref={image} alt={alt} hidden={error !== null}
+    width={frame.width} height={frame.height} className={actualSize ? 'block max-w-none' : 'absolute inset-0 size-full object-contain'}
+    onError={() => setError(new Error('The preview image could not be displayed. Load the frame again.'))}
+    onLoad={(event) => {
+      if (event.currentTarget.naturalWidth !== frame.width || event.currentTarget.naturalHeight !== frame.height) {
+        setError(new Error('The preview image dimensions do not match. Refresh the review.'))
+      }
+    }} />
   return <>
-    <img ref={image} alt={kind === 'detections' ? 'Player detection preview' : 'Player tracking preview'} hidden={error !== null}
-      width={frame.width} height={frame.height} className={actualSize ? 'block max-w-none' : 'absolute inset-0 size-full object-contain'}
-      onError={() => setError(new Error('The preview image could not be displayed. Load the frame again.'))}
-      onLoad={(event) => {
-        if (event.currentTarget.naturalWidth !== frame.width || event.currentTarget.naturalHeight !== frame.height) {
-          setError(new Error('The preview image dimensions do not match. Refresh the review.'))
-        }
-      }} />
+    {/* Browser-drawn boxes share the image's box, so they stay aligned at either size. */}
+    {children ? <div className={actualSize ? 'relative w-max' : 'absolute inset-0'}>{img}{error === null && children}</div> : img}
     {error && <div className="absolute inset-0 grid place-items-center p-4"><ErrorMessage error={error} /></div>}
   </>
 }
@@ -35,8 +41,12 @@ function PreviewImage({ frame, kind, actualSize }: { frame: ReviewFrame; kind: R
 /**
  * Saved-frame viewer for one result. Only a validated image for the frame the
  * user chose is shown; while another frame loads the stage shows its state.
+ * The server draws the boxes by default; interactive mode draws the saved boxes
+ * in the browser so they can be inspected and a track followed.
  */
-export function FramePreview({ matchId, kind, summary }: { matchId: number; kind: ReviewKind; summary: ReviewSummary }) {
+export function FramePreview({ matchId, kind, summary, sync, onShown }: {
+  matchId: number; kind: ReviewKind; summary: ReviewSummary; sync?: FrameSync; onShown?: (frame: number) => void
+}) {
   const label = kind === 'detections' ? 'Player detection' : 'Player tracking'
   const range = frameRange(summary)
   const [selected, setSelected] = useState<number | null>(null)
@@ -44,28 +54,47 @@ export function FramePreview({ matchId, kind, summary }: { matchId: number; kind
   const [draft, setDraft] = useState<string | undefined>()
   const [validation, setValidation] = useState<Error | null>(null)
   const [actualSize, setActualSize] = useState(false)
+  const [interactive, setInteractive] = useState(false)
+  const [follow, setFollow] = useState<number | null>(null)
+  const [hover, setHover] = useState<{ frame: number; index: number } | null>(null)
+  const [syncVersion, setSyncVersion] = useState<number | undefined>(undefined)
   const timer = useRef<number | undefined>(undefined)
   const group = useRef<HTMLDivElement>(null)
   const scrubber = useRef<HTMLInputElement>(null)
   useEffect(() => () => window.clearTimeout(timer.current), [])
   // Without a frame number the backend returns the first frame with saved observations.
   const preview = useQuery({
-    queryKey: [...reviewKey(matchId), kind, 'frame', summary.job_id, summary.job_updated_at, selected],
-    queryFn: ({ signal }) => loadReviewFrame(matchId, kind, summary, selected, signal),
+    queryKey: [...reviewKey(matchId), kind, interactive ? 'overlay' : 'frame', summary.job_id, summary.job_updated_at, selected],
+    queryFn: ({ signal }) => (interactive ? loadOverlayFrame : loadReviewFrame)(matchId, kind, summary, selected, signal),
     // One saved frame of one job version never changes, so focus does not reload it.
     retry: false, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
   })
   // A reload of the same frame keeps it on screen; another frame starts without data.
   const shown = pending === null && preview.data && !preview.error ? preview.data : undefined
   const current = pending ?? selected ?? preview.data?.frameNumber ?? null
+  // A frame chosen in the linked viewer replaces this one, and stays after unlinking.
+  if (sync && sync.version !== syncVersion) {
+    setSyncVersion(sync.version)
+    if (sync.frame !== null && sync.frame !== current && range && isProcessedFrame(range, sync.frame)) {
+      setSelected(sync.frame); setPending(null); setDraft(undefined); setValidation(null)
+    }
+  }
+  const linkedVersion = sync?.version
+  // A newer choice in the other viewer also cancels a step still settling here.
+  useEffect(() => { window.clearTimeout(timer.current) }, [linkedVersion])
+  const shownFrame = shown?.frameNumber
+  useEffect(() => { if (shownFrame !== undefined) onShown?.(shownFrame) }, [shownFrame, onShown])
   const position = range && current !== null ? positionOf(range, current) : null
   const value = draft ?? (current === null ? '' : String(current))
   const waiting = pending !== null ? `Loading frame ${pending}…` : preview.isFetching
     ? selected === null ? 'Loading the first frame with saved observations…' : `Loading frame ${selected}…` : null
+  const boxes = interactive && shown?.boxes ? shown.boxes : null
+  const hovered = hover && shown && hover.frame === shown.frameNumber ? hover.index : null
 
   function request(frame: number, reload = false) {
     if (frame !== selected) setSelected(frame)
     else if (reload) void preview.refetch()
+    sync?.onFrame(frame)
   }
   function go(index: number) {
     if (!range || position === null) return
@@ -108,7 +137,10 @@ export function FramePreview({ matchId, kind, summary }: { matchId: number; kind
       <div className={`relative rounded-xl border border-line bg-black ${actualSize ? 'max-h-[75vh] overflow-auto' : 'overflow-hidden'}`}
         style={actualSize ? undefined : { aspectRatio: `${summary.frame_width} / ${summary.frame_height}` }}
         {...(actualSize ? { tabIndex: 0, role: 'region', 'aria-label': `${label} frame at full resolution` } : {})}>
-        {shown && <PreviewImage key={preview.dataUpdatedAt} frame={shown} kind={kind} actualSize={actualSize} />}
+        {shown && <PreviewImage key={preview.dataUpdatedAt} frame={shown} actualSize={actualSize} alt={boxes ? `${label} frame` : `${label} preview`}>
+          {boxes && <BoxOverlay width={shown.width} height={shown.height} kind={kind} boxes={boxes} follow={follow} hovered={hovered}
+            onHover={(index) => setHover(index === null ? null : { frame: shown.frameNumber, index })} onFollow={setFollow} />}
+        </PreviewImage>}
         {!shown && <div className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-slate-400">
           {waiting ? <p role="status" className="flex items-center gap-2"><LoaderCircle aria-hidden="true" className="size-4 animate-spin text-emerald-400 motion-reduce:animate-none" />{waiting}</p>
             : <p className="flex items-center gap-2"><ImageOff aria-hidden="true" className="size-4 text-slate-500" />Preview unavailable</p>}
@@ -116,10 +148,18 @@ export function FramePreview({ matchId, kind, summary }: { matchId: number; kind
       </div>
       <figcaption className="mt-2 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
         {shown ? <p className="tabular-nums text-slate-300">Frame {shown.frameNumber} at {shown.timestamp.toFixed(3)} s · {shown.width} × {shown.height} pixels</p> : <span />}
-        <button type="button" className="button-secondary min-h-8 px-3 py-1 text-xs" aria-pressed={actualSize} onClick={() => setActualSize(!actualSize)}>
-          {actualSize ? <Minimize2 aria-hidden="true" className="size-3.5" /> : <Maximize2 aria-hidden="true" className="size-3.5" />}{actualSize ? 'Fit to view' : 'Full resolution'}</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="button-secondary min-h-8 px-3 py-1 text-xs" aria-pressed={interactive} onClick={() => { setInteractive(!interactive); setHover(null) }}>
+            <MousePointerClick aria-hidden="true" className="size-3.5" />Interactive boxes</button>
+          <button type="button" className="button-secondary min-h-8 px-3 py-1 text-xs" aria-pressed={actualSize} onClick={() => setActualSize(!actualSize)}>
+            {actualSize ? <Minimize2 aria-hidden="true" className="size-3.5" /> : <Maximize2 aria-hidden="true" className="size-3.5" />}{actualSize ? 'Fit to view' : 'Full resolution'}</button>
+        </div>
       </figcaption>
       {shown && selected === null && <p className="text-xs text-slate-500">Opened at the first frame with saved observations.</p>}
+      {interactive && <OverlayDetails kind={kind} boxes={boxes} hovered={hovered} follow={follow} onFollow={setFollow} />}
+      {interactive && kind === 'tracking' && follow !== null && <FollowPanel matchId={matchId} summary={summary} trackId={follow} frame={current}
+        seen={boxes ? boxes.find((box) => box.track_id === follow) : null} onStop={() => setFollow(null)}
+        onJump={(frame) => { if (range) go(positionOf(range, frame)) }} />}
     </figure>
     {preview.error && <QueryState query={preview} />}
     {range ? <div ref={group} role="group" aria-label={`${label} frame navigation`} onKeyDown={keyDown} className="mt-3 rounded-xl border border-line bg-canvas/40 p-3">

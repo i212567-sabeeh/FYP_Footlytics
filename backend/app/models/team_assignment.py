@@ -10,10 +10,10 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
-from app.models.football import Timestamps
+from app.models.football import Player, Timestamps
 
 
 class TrackTeamAssignment(Timestamps, Base):
@@ -62,8 +62,22 @@ class TrackTeamAssignment(Timestamps, Base):
     updated_by_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT")
     )
+    # Staff-entered identity for this track of this tracking result only. Many
+    # tracks (fragments) may name one player; classification never sets it.
+    player_id: Mapped[int | None] = mapped_column(
+        ForeignKey("players.id", ondelete="RESTRICT"), index=True
+    )
+    player: Mapped[Player | None] = relationship(lazy="selectin")
 
     @property
     def effective_team(self) -> str:
         # Derived so clearing an override cannot leave a stale effective value.
         return self.manual_team if self.manual_team is not None else self.automatic_team
+
+    @property
+    def player_name(self) -> str | None:
+        return player_name(self.player) if self.player is not None else None
+
+
+def player_name(player: Player) -> str:
+    return player.display_name or f"{player.first_name} {player.last_name}"

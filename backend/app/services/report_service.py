@@ -48,6 +48,9 @@ PLAYER_COLUMNS = [
     "usable_observation_count",
     "video_duration_seconds",
     "observed_coverage_percent",
+    # Staff-linked squad player for the track; blank when not linked.
+    "player_id",
+    "player_name",
 ]
 SPRINT_DETECTION = {
     True: "measured",
@@ -149,8 +152,10 @@ def player_csv_row(
     row: TrackAnalytics,
     assignments: dict[int, str] | None,
     video_duration_seconds: float | None,
+    link: tuple[int, str] | None = None,
 ) -> list:
     values = row.model_dump()
+    values["player_id"], values["player_name"] = link or (None, None)
     values["effective_team"] = (
         team_label(assignments, row.track_id) if assignments is not None else None
     )
@@ -182,8 +187,15 @@ def export_csv(
             )
         writer.writerow(PLAYER_COLUMNS)
         video = inputs.players.video_duration_seconds if inputs.players else None
+        links = {
+            track_id: (player_id, inputs.people[player_id].player_name)
+            for player_id, track_ids in (inputs.links or {}).items()
+            for track_id in track_ids
+        }
         for row in rows:
-            writer.writerow(player_csv_row(row, inputs.assignments, video))
+            writer.writerow(
+                player_csv_row(row, inputs.assignments, video, links.get(row.track_id))
+            )
     elif family == "teams":
         if inputs.tactics is None:
             raise DomainError(

@@ -31,3 +31,7 @@ export function sprintText(row: { valid_interval_count: number; sprint_count: nu
   if (row.sprint_eligible === false) return 'Insufficient coverage'
   return String(row.sprint_count)
 }
+/** A squad player as staff know them: shirt number first when there is one. */
+export function playerLabel(player: { shirt_number: number | null; player_name: string }): string {
+  return `${player.shirt_number ? `#${player.shirt_number} ` : ''}${player.player_name}`
+}

@@ -12,6 +12,7 @@ from app.schemas.player_analytics import (
     TrackAnalyticsRead,
     TrackCoverageSummary,
     TrackHeatmapRead,
+    TrackPathRead,
 )
 from app.services import player_analytics_service as service
 
@@ -75,5 +76,21 @@ def get_heatmap(
     user: AnalyticsReader,
 ):
     return service.get_heatmap(
+        session, user, match_id, track_id, request.app.state.settings
+    )
+
+
+@router.get(
+    "/matches/{match_id}/player-analytics/{track_id}/path",
+    response_model=TrackPathRead,
+)
+def get_path(
+    match_id: Identifier,
+    track_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: AnalyticsReader,
+):
+    return service.get_path(
         session, user, match_id, track_id, request.app.state.settings
     )

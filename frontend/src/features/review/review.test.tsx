@@ -40,6 +40,15 @@ function frameResponse(frame: number, trackingFrame: boolean, override: Record<s
     'X-Frame-Number': String(frame), 'X-Frame-Timestamp-Seconds': String(frame / 30), 'X-Frame-Width': '640', 'X-Frame-Height': '480', ...override,
   } })
 }
+// Track 3 is in every processed frame; Track 7, linked to Ava North, in frames 0–10 and 20–28.
+const trackSeven = { job_id: 4, job_updated_at: date, track_id: 7, observations: 11, first_frame: 0, last_frame: 28,
+  segments: [[0, 10], [20, 28]], team: 'team_b', player_name: 'Ava North' }
+function savedBoxes(trackingFrame: boolean, frame: number) {
+  const box = (x1: number, confidence: number, extra: object = {}) => ({ x1, y1: 100, x2: x1 + 40, y2: 220, confidence, track_id: null, team: null, player_name: null, ...extra })
+  const seven = frame <= 10 || frame >= 20 ? [box(300, 0.85, { track_id: 7, team: 'team_b', player_name: 'Ava North' })] : []
+  return { job_id: trackingFrame ? 4 : 3, job_updated_at: date, video_id: 2, frame_number: frame, frame_width: 640, frame_height: 480,
+    boxes: trackingFrame ? [box(100, 0.9, { track_id: 3 }), ...seven] : [box(100, 0.9), box(300, 0.85)] }
+}
 async function defaultApi(input: RequestInfo | URL, options?: RequestInit): Promise<Response> {
   const url = new URL(String(input), 'http://localhost')
   const path = url.pathname
@@ -54,6 +63,10 @@ async function defaultApi(input: RequestInfo | URL, options?: RequestInit): Prom
     return result ? json(result) : json({ detail: 'No current results are available. Run processing first.' }, 409)
   }
   if (path.endsWith('/preview')) return frameResponse(Number(url.searchParams.get('frame_number') ?? 0), path.includes('/tracking/'))
+  if (path.endsWith('/frame')) return frameResponse(Number(url.searchParams.get('frame_number')), path.includes('/tracking/'))
+  if (path.endsWith('/boxes')) return json(savedBoxes(path.includes('/tracking/'), Number(url.searchParams.get('frame_number') ?? 0)))
+  if (path === '/api/matches/1/tracking/tracks/7') return json(trackSeven)
+  if (path.startsWith('/api/matches/1/tracking/tracks/')) return json({ detail: `Track ${path.split('/').at(-1)} has no saved observations in this tracking result.` }, 404)
   if (options?.method === 'POST' && path.includes('/jobs/player-')) {
     const created: ProcessingJob = { ...job, id: 5, job_type: path.endsWith('player-tracking') ? 'player_tracking' : 'player_detection', status: 'queued', progress_percent: 0, current_stage: 'queued' }
     state.jobs = [created, ...state.jobs]
@@ -378,5 +391,93 @@ describe('review workspace frame navigation and processing', () => {
     expect(screen.getAllByText('A processing job is queued or running.')).toHaveLength(2)
     expect(screen.getByRole('button', { name: 'Run detection' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Run tracking' })).toBeDisabled()
+  })
+})
+
+describe('interactive boxes and linked viewers', () => {
+  const at = (frame: number) => new RegExp(`^Frame ${frame} at `)
+  const urls = (pattern: RegExp) => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => pattern.test(url))
+  const loaded = async () => { await screen.findByRole('img', { name: 'Player tracking preview' }); await screen.findByRole('img', { name: 'Player detection preview' }) }
+  const interactive = (name: 'Player Tracking' | 'Player Detection') => {
+    fireEvent.click(panel(name).getByRole('button', { name: 'Interactive boxes' }))
+    return panel(name).findByRole('group', { name: new RegExp(`saved ${name === 'Player Tracking' ? 'tracking' : 'detection'} box`) })
+  }
+
+  it('draws the saved boxes in the browser over the undrawn frame', async () => {
+    renderPage(); await loaded()
+    const overlay = await interactive('Player Tracking')
+    expect(overlay).toHaveAccessibleName('2 saved tracking boxes')
+    expect(panel('Player Tracking').getByRole('img', { name: 'Player tracking frame' })).toBeVisible()
+    expect([...overlay.querySelectorAll('[data-track-id]')].map((node) => node.getAttribute('data-track-id'))).toEqual(['3', '7'])
+    expect(within(overlay).getByText('7 · Ava North')).toBeInTheDocument()
+    // The boxes choose the default frame; the undrawn image is then that exact frame.
+    expect(urls(/\/tracking\/boxes\?/)[0]).not.toContain('frame_number')
+    expect(urls(/\/tracking\/frame\?/)[0]).toContain('frame_number=0')
+    expect(panel('Player Tracking').getByRole('button', { name: 'Interactive boxes' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.mouseEnter(overlay.querySelector('[data-track-id="7"]')!)
+    expect(panel('Player Tracking').getByText('Hovered box: Track 7 · Ava North · Team B · confidence 85%')).toBeVisible()
+    const detected = await interactive('Player Detection')
+    expect(within(detected).getByText('person 90%')).toBeInTheDocument()
+    expect(detected.querySelectorAll('[data-track-id]')).toHaveLength(0)
+  })
+  it('follows a track and jumps between its appearances', async () => {
+    renderPage(); await loaded()
+    const tracking = panel('Player Tracking')
+    await interactive('Player Tracking')
+    fireEvent.click(tracking.getByRole('button', { name: 'Track 7 · Ava North' }))
+    const follow = await tracking.findByRole('group', { name: 'Follow Track 7' })
+    expect(follow).toHaveTextContent('Following Track 7 · Ava North · Team B')
+    expect(await within(follow).findByText('Seen in 11 processed frames from frame 0 to 28, in 2 runs.')).toBeVisible()
+    expect(within(follow).getByText('Track 7 is in this frame.')).toBeVisible()
+    expect(within(follow).getByRole('button', { name: 'First appearance' })).toBeDisabled()
+    expect(within(follow).getByRole('button', { name: 'Previous appearance' })).toBeDisabled()
+    fireEvent.click(within(follow).getByRole('button', { name: 'Next appearance' }))
+    expect(await tracking.findByText(at(20))).toBeVisible()
+    fireEvent.click(within(follow).getByRole('button', { name: 'Previous appearance' }))
+    expect(await tracking.findByText(at(10))).toBeVisible()
+    fireEvent.click(tracking.getByRole('button', { name: 'Next frame' }))
+    expect(await tracking.findByText(at(12))).toBeVisible()
+    expect(within(follow).getByText('Track 7 is not in this frame.')).toBeVisible()
+    fireEvent.click(within(follow).getByRole('button', { name: 'Last appearance' }))
+    expect(await tracking.findByText(at(28))).toBeVisible()
+    expect(urls(/\/tracking\/tracks\/7/)).toHaveLength(1)
+    fireEvent.click(within(follow).getByRole('button', { name: 'Stop following' }))
+    expect(tracking.queryByRole('group', { name: 'Follow Track 7' })).not.toBeInTheDocument()
+  })
+  it('checks a typed track ID and explains a track with no saved observations', async () => {
+    renderPage(); await loaded()
+    const tracking = panel('Player Tracking')
+    await interactive('Player Tracking')
+    const input = tracking.getByLabelText('Follow track ID')
+    fireEvent.change(input, { target: { value: '0' } })
+    fireEvent.click(tracking.getByRole('button', { name: 'Follow' }))
+    expect(tracking.getByText('Enter a positive whole track ID.')).toBeVisible()
+    fireEvent.change(input, { target: { value: '99' } })
+    fireEvent.click(tracking.getByRole('button', { name: 'Follow' }))
+    expect(await tracking.findByText('Track 99 has no saved observations in this tracking result.')).toBeVisible()
+  })
+  it('steps both viewers together while linked and separately after', async () => {
+    renderPage(); await loaded()
+    fireEvent.click(panel('Player Tracking').getByRole('button', { name: 'Next frame' }))
+    expect(await panel('Player Tracking').findByText(at(2))).toBeVisible()
+    const link = screen.getByRole('button', { name: 'Step both viewers together' })
+    expect(link).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(link)
+    expect(link).toHaveAttribute('aria-pressed', 'true')
+    // Linking brings the detection viewer to the tracking viewer's frame.
+    expect(await panel('Player Detection').findByText(at(2))).toBeVisible()
+    fireEvent.click(panel('Player Detection').getByRole('button', { name: 'Next frame' }))
+    expect(await panel('Player Detection').findByText(at(4))).toBeVisible()
+    expect(await panel('Player Tracking').findByText(at(4))).toBeVisible()
+    fireEvent.click(link)
+    fireEvent.click(panel('Player Tracking').getByRole('button', { name: 'Next frame' }))
+    expect(await panel('Player Tracking').findByText(at(6))).toBeVisible()
+    expect(panel('Player Detection').getByText(at(4))).toBeVisible()
+  })
+  it('does not link results that sample different frames', async () => {
+    state.detection = { ...detection, frame_stride: 1, last_frame: 14 }
+    renderPage(); await loaded()
+    expect(screen.getByRole('button', { name: 'Step both viewers together' })).toBeDisabled()
+    expect(screen.getByText('These results sample different frames, so their viewers cannot step together.')).toBeVisible()
   })
 })

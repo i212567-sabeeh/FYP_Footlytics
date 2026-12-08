@@ -1,9 +1,9 @@
 import { useRef, type ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, Flame, Footprints, ListChecks, MousePointerClick, TriangleAlert, Zap, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, Flame, Footprints, ListChecks, MousePointerClick, Route, TriangleAlert, Zap, type LucideIcon } from 'lucide-react'
 import type { Page } from '../football/types'
 import { Field, Pager } from '../football/ui'
-import { CoverageSummary } from './HeatmapPanel'
+import { CoverageSummary, LinkedName, type TrackView } from './HeatmapPanel'
 import { usePlayerDetail, useTrackCoverage } from './api'
 import { duration, metric, movement, peakBasis, speedBasis, sprintText } from './format'
 import { Metric, ResultState, TeamBadge } from './ResultState'
@@ -42,12 +42,13 @@ function Value({ text }: { text: string }) {
   return text === 'Unavailable' ? <span className="text-slate-500">{text}</span> : <>{text}</>
 }
 
-export function PlayersPanel({ matchId, version, query, assignments, offset, onOffset, selected, onSelect, onHeatmap, sort, onSort }: {
+export function PlayersPanel({ matchId, version, query, assignments, offset, onOffset, selected, onSelect, onView, sort, onSort }: {
   matchId: number; version: string; query: UseQueryResult<Page<PlayerAnalytics>>; assignments: TeamAssignment[] | undefined
-  offset: number; onOffset: (offset: number) => void; selected: number | null; onSelect: (id: number) => void; onHeatmap: () => void
+  offset: number; onOffset: (offset: number) => void; selected: number | null; onSelect: (id: number) => void; onView: (view: TrackView) => void
   sort: PlayerSort; onSort: (sort: PlayerSort) => void
 }) {
   const detail = useRef<HTMLDivElement>(null)
+  const names = new Map((assignments ?? []).filter((row) => row.player_name).map((row) => [row.track_id, row.player_name]))
   function select(trackId: number) {
     onSelect(trackId)
     // The details sit below the table; bring them into view when they start off screen.
@@ -85,6 +86,7 @@ export function PlayersPanel({ matchId, version, query, assignments, offset, onO
               <th scope="row" className={`sticky left-0 z-10 ${active ? 'bg-surface-raised shadow-[inset_3px_0_0_var(--color-brand)]' : 'bg-surface group-hover:bg-surface-raised'}`}>
                 <button className={`inline-flex items-center gap-2 whitespace-nowrap rounded font-medium underline-offset-4 hover:underline ${active ? 'text-emerald-200' : 'text-emerald-300'}`}
                   aria-label={`View Track ${row.track_id}`} aria-pressed={active} onClick={() => select(row.track_id)}>Track {row.track_id}</button>
+                {names.get(row.track_id) && <span className="block text-xs font-normal text-slate-300">{names.get(row.track_id)}</span>}
               </th>
               <td><TeamBadge trackId={row.track_id} assignments={assignments} /></td>
               <td className="text-right"><Value text={duration(row.active_duration_seconds)} />
@@ -104,7 +106,7 @@ export function PlayersPanel({ matchId, version, query, assignments, offset, onO
     </section>
     <div ref={detail} className="scroll-mt-36">
       {selected === null ? <p className="analytics-state mt-0 flex items-center gap-3"><MousePointerClick aria-hidden="true" className="size-5 shrink-0 text-slate-500" />Select a track to inspect its details and heatmap.</p>
-        : <PlayerDetail key={`${version}:${selected}`} matchId={matchId} version={version} trackId={selected} assignments={assignments} onHeatmap={onHeatmap} />}
+        : <PlayerDetail key={`${version}:${selected}`} matchId={matchId} version={version} trackId={selected} assignments={assignments} onView={onView} />}
     </div>
   </div>
 }
@@ -116,8 +118,8 @@ function MetricGroup({ title, icon: Icon, children }: { title: string; icon: Luc
   </div>
 }
 
-function PlayerDetail({ matchId, version, trackId, assignments, onHeatmap }: {
-  matchId: number; version: string; trackId: number; assignments: TeamAssignment[] | undefined; onHeatmap: () => void
+function PlayerDetail({ matchId, version, trackId, assignments, onView }: {
+  matchId: number; version: string; trackId: number; assignments: TeamAssignment[] | undefined; onView: (view: TrackView) => void
 }) {
   const query = usePlayerDetail(matchId, version, trackId)
   const row = query.data
@@ -128,13 +130,17 @@ function PlayerDetail({ matchId, version, trackId, assignments, onHeatmap }: {
         <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-canvas text-sm font-semibold tabular-nums text-emerald-200 ring-2 ring-emerald-400/40">{trackId}</span>
         <div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Selected track</p>
           <h2 id="track-detail-heading" className="text-xl font-semibold">Track {trackId} details</h2></div>
+        <LinkedName name={assignments?.find((item) => item.track_id === trackId)?.player_name} />
       </div>
       <TeamBadge trackId={trackId} assignments={assignments} />
     </div>
     <ResultState query={query} name="Track details">{row && <>
       <div className="mt-5 flex flex-col gap-3 rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-slate-300">Published result #{row.job_id}. Distances and speeds describe observed cleaned movement; gaps add no movement or time.</p>
-        <button className="button-primary shrink-0" onClick={onHeatmap}><Flame aria-hidden="true" className="size-4" />View Track {trackId} heatmap</button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button className="button-primary" onClick={() => onView('heatmap')}><Flame aria-hidden="true" className="size-4" />View Track {trackId} heatmap</button>
+          <button className="button-secondary" onClick={() => onView('path')}><Route aria-hidden="true" className="size-4" />Movement path</button>
+        </div>
       </div>
       <CoverageSummary observed={row.active_duration_seconds} data={row} observations={row.usable_observation_count} />
       <MetricGroup title="Movement (this CV track only)" icon={Footprints}>

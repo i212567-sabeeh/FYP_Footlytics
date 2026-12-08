@@ -8,7 +8,7 @@ from app.auth.dependencies import require_roles
 from app.database.dependencies import DatabaseSession
 from app.models.user import User
 from app.schemas.football import Identifier, Page
-from app.schemas.team_assignment import TeamAssignmentRead, TeamOverride
+from app.schemas.team_assignment import PlayerLink, TeamAssignmentRead, TeamOverride
 from app.services import team_assignment_service
 
 router = APIRouter(tags=["team assignments"])
@@ -43,4 +43,20 @@ def set_override(
 ):
     return team_assignment_service.set_override(
         session, user, match_id, track_id, data.team, request.app.state.settings
+    )
+
+
+@router.patch(
+    "/matches/{match_id}/tracks/{track_id}/player", response_model=TeamAssignmentRead
+)
+def set_player(
+    match_id: Identifier,
+    track_id: Identifier,
+    data: PlayerLink,
+    request: Request,
+    session: DatabaseSession,
+    user: MatchEditor,
+):
+    return team_assignment_service.set_player(
+        session, user, match_id, track_id, data.player_id, request.app.state.settings
     )

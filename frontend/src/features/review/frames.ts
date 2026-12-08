@@ -22,3 +22,15 @@ export const positionOf = (range: FrameRange, frame: number) => (frame - range.f
 export function isProcessedFrame(range: FrameRange, frame: number): boolean {
   return Number.isSafeInteger(frame) && frame >= range.first && frame <= range.last && (frame - range.first) % range.stride === 0
 }
+
+/** The last frame of the latest run of a track that ends before this frame. */
+export function previousAppearance(segments: [number, number][], frame: number): number | null {
+  const ends = segments.map(([, last]) => last).filter((last) => last < frame)
+  return ends.length ? Math.max(...ends) : null
+}
+
+/** The first frame of the earliest run of a track that starts after this frame. */
+export function nextAppearance(segments: [number, number][], frame: number): number | null {
+  const starts = segments.map(([first]) => first).filter((first) => first > frame)
+  return starts.length ? Math.min(...starts) : null
+}

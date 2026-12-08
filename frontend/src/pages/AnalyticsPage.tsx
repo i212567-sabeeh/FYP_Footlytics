@@ -7,7 +7,8 @@ import { AnalyticsOverview } from '../features/analytics/AnalyticsOverview'
 import { AnalyticsTabs, type AnalyticsTab } from '../features/analytics/AnalyticsTabs'
 import { AssignmentsPanel } from '../features/analytics/AssignmentsPanel'
 import { BallEventsPanel } from '../features/analytics/BallEventsPanel'
-import { HeatmapPanel } from '../features/analytics/HeatmapPanel'
+import { HeatmapPanel, type TrackView } from '../features/analytics/HeatmapPanel'
+import { LinkedPlayersPanel } from '../features/analytics/LinkedPlayersPanel'
 import { PlayersPanel, type PlayerSort } from '../features/analytics/PlayersPanel'
 import { TeamTacticsPanel } from '../features/analytics/TeamTacticsPanel'
 import { analyticsKey, jobVersion, useAssignments, usePlayerAnalytics, useTeamAnalytics, useTrajectoryResult } from '../features/analytics/api'
@@ -20,6 +21,7 @@ import { useMatchJobs, useMatchVideo } from '../features/media/api'
 import type { MatchVideo, ProcessingJob } from '../features/media/types'
 import { reportKey } from '../features/reports/api'
 import { ReportsPanel } from '../features/reports/ReportsPanel'
+import { VideoExportPanel } from '../features/reports/VideoExportPanel'
 
 const UPSTREAM = ['video_preparation', 'player_detection', 'player_tracking', 'coordinate_mapping', 'trajectory_cleaning'] as const
 // Sticky top bar (4rem) plus the sticky tab bar; matches the panel's scroll-mt-32.
@@ -31,6 +33,7 @@ function AnalyticsContent({ match, video, jobs }: { match: FootballMatch; video:
   const [selected, setSelected] = useState<number | null>(null)
   const [sort, setSort] = useState<PlayerSort>({ key: 'track_id', descending: false })
   const [assignmentsChanged, setAssignmentsChanged] = useState(false)
+  const [trackView, setTrackView] = useState<TrackView>('heatmap')
   const panel = useRef<HTMLDivElement>(null)
   const switched = useRef(false)
   const capability = useCapabilities()
@@ -66,8 +69,10 @@ function AnalyticsContent({ match, video, jobs }: { match: FootballMatch; video:
       {tab === 'overview' && <AnalyticsOverview match={match} jobs={jobs} queries={{ players, tactics, assignments, trajectories }} assignmentsChanged={assignmentsChanged} onOpen={openTab}
         current={{ players: currentPlayers, tactics: currentTactics, assignments: currentAssignments, trajectories: trajectoryReady ? trajectories.data : undefined }} />}
       {tab === 'players' && <PlayersPanel matchId={match.id} version={playerVersion} query={players} assignments={currentAssignments} sort={sort} onSort={setSort}
-        offset={offset} onOffset={setOffset} selected={selected} onSelect={setSelected} onHeatmap={() => openTab('heatmap')} />}
-      {tab === 'heatmap' && <HeatmapPanel key={selected ?? 'none'} matchId={match.id} version={playerVersion} selected={selected} assignments={currentAssignments} onSelect={setSelected} />}
+        offset={offset} onOffset={setOffset} selected={selected} onSelect={setSelected} onView={(view) => { setTrackView(view); openTab('heatmap') }} />}
+      {tab === 'heatmap' && <HeatmapPanel key={selected ?? 'none'} matchId={match.id} version={playerVersion} selected={selected} assignments={currentAssignments} onSelect={setSelected}
+        view={trackView} onView={setTrackView} />}
+      {tab === 'linked' && <LinkedPlayersPanel matchId={match.id} version={`${playerVersion}:${assignmentVersion}`} onAssignments={() => openTab('assignments')} />}
       {tab === 'tactics' && <TeamTacticsPanel matchId={match.id} version={tacticalVersion} query={tactics} assignmentsChanged={assignmentsChanged} />}
       {tab === 'assignments' && <AssignmentsPanel matchId={match.id} query={assignments} canManage={canManage} onChanged={() => setAssignmentsChanged(true)} />}
       {tab === 'ball' && <BallEventsPanel matchId={match.id} jobs={jobs} canManage={canManage} trajectoriesReady={trajectoryReady} assignmentsReady={assignmentsReady}
@@ -77,6 +82,7 @@ function AnalyticsContent({ match, video, jobs }: { match: FootballMatch; video:
         trajectoriesReady={trajectoryReady} assignmentsReady={assignmentsReady} />}
       {tab === 'overview' && <ReportsPanel matchId={match.id} version={`${match.updated_at}:${playerVersion}:${tacticalVersion}:${assignmentVersion}`} jobs={jobs}
         canManage={canManage} playersReady={!!currentPlayers} teamsReady={!!currentTactics} />}
+      {tab === 'overview' && <VideoExportPanel matchId={match.id} version={`${assignmentVersion}:${ballVersion}`} jobs={jobs} canManage={canManage} />}
     </div>
   </div>
 }

@@ -220,6 +220,13 @@ def build_report(data: ReportData, path: Path) -> list[str]:
     def heading(text: str) -> None:
         story.extend([Spacer(1, 10), p(text, "Heading1")])
 
+    names = data.player_names or {}
+
+    def track_label(track_id: int) -> str:
+        """A track, with the player staff linked it to, if any."""
+        name = names.get(track_id)
+        return f"Track {track_id} · {name}" if name else f"Track {track_id}"
+
     def table(
         headers: list[str], rows: list[list], widths: list[float] | None = None
     ) -> None:
@@ -506,7 +513,7 @@ def build_report(data: ReportData, path: Path) -> list[str]:
             ],
             [
                 [
-                    f"Track {row.track_id}",
+                    track_label(row.track_id),
                     team_label(data.assignments, row.track_id),
                     duration(row.active_duration_seconds),
                     share(row.active_duration_seconds),
@@ -519,7 +526,9 @@ def build_report(data: ReportData, path: Path) -> list[str]:
                 ]
                 for row in shown
             ],
-            [52, 60, 54, 56, 60, 66, 66, 97],
+            [74, 60, 54, 56, 60, 66, 66, 75]
+            if names
+            else [52, 60, 54, 56, 60, 66, 66, 97],
         )
         listed = {row.track_id for row in shown}
         omitted = [row for row in data.players if row.track_id not in listed]
@@ -539,6 +548,58 @@ def build_report(data: ReportData, path: Path) -> list[str]:
                 )
             )
         )
+    if data.linked_players:
+        heading("Linked players")
+        story.append(
+            p(
+                "Staff linked these CV tracks to named squad players; the system "
+                "does not identify players. Totals add only the linked tracks' "
+                "measured time, so unlinked or unobserved periods add nothing and "
+                "the values are not full-match statistics."
+            )
+        )
+        table(
+            [
+                "Player",
+                "Team",
+                "Tracks",
+                "Observed",
+                "Share of video",
+                "Distance (m)",
+                "Avg speed (km/h)",
+                "Peak speed (km/h)",
+            ],
+            [
+                [
+                    f"#{player.shirt_number} {player.player_name}"
+                    if player.shirt_number
+                    else player.player_name,
+                    " / ".join(TEAM_NAMES[team] for team in player.teams) or "—",
+                    ", ".join(str(track) for track in player.track_ids),
+                    duration(player.active_duration_seconds),
+                    share(player.active_duration_seconds),
+                    number(player.total_distance_metres)
+                    if player.analyzed_track_ids
+                    else "—",
+                    number(player.average_speed_kmh, missing="—"),
+                    number(player.peak_speed_kmh, missing="—"),
+                ]
+                for player in data.linked_players
+            ],
+            [101, 50, 70, 50, 52, 58, 64, 66],
+        )
+        clashes = [
+            f"{player.player_name}: Tracks {a} and {b}"
+            for player in data.linked_players
+            for a, b in player.simultaneous_track_pairs
+        ]
+        if clashes:
+            story.append(
+                p(
+                    "Check these links: each pair was measured at the same time, so "
+                    "at most one track can be the player — " + "; ".join(clashes) + "."
+                )
+            )
     story.append(PageBreak())
     heading("Team tactical analytics")
     story.append(
@@ -590,7 +651,7 @@ def build_report(data: ReportData, path: Path) -> list[str]:
 
     for heatmap in data.heatmaps:
         story.append(PageBreak())
-        heading(f"Track {heatmap.track_id} — pitch occupancy")
+        heading(f"{track_label(heatmap.track_id)} — pitch occupancy")
         story.append(
             p(
                 f"{team_label(data.assignments, heatmap.track_id)}. Saved Phase 11 "
@@ -756,4 +817,7 @@ def build_report(data: ReportData, path: Path) -> list[str]:
         onFirstPage=footer,
         onLaterPages=footer,
     )
-    return [*SECTIONS, *(["Track heatmaps"] if data.heatmaps else [])]
+    sections = list(SECTIONS)
+    if data.linked_players:
+        sections.insert(sections.index("Track analytics") + 1, "Linked players")
+    return [*sections, *(["Track heatmaps"] if data.heatmaps else [])]

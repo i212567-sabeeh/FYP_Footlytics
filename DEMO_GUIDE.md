@@ -80,10 +80,10 @@ Pending/rejected requests cannot sign in; approval notifications are manual.
 | 0–1 min | Sign in; show the Home dashboard, sidebar navigation, club scope and administrator user management. |
 | 1–2 min | Show club, two teams, a Player/squad record and a match with its own pitch dimensions. Explain that named players are separate from CV track IDs. |
 | 2–3 min | On Match details, walk through the **Processing pipeline** card: each stage's state comes from the current video's jobs and saved results, and the next step only appears when its inputs are current. Show video metadata, **Video Prepared ✓** and Processing History. Open **Pitch calibration**: the step guide, numbered frame/pitch landmark pairs, X/Y orientation, reprojection error and homography matrix; discuss the fixed-camera assumption. |
-| 3–4 min | Open Detection & Tracking Review. Step through processed frames with the buttons, scrubber or ←/→ keys; compare YOLO confidence boxes with ByteTrack IDs and use **Full resolution** for distant players. Show asynchronous job progress/history. |
+| 3–4 min | Open Detection & Tracking Review. Step through processed frames with the buttons, scrubber or ←/→ keys; compare YOLO confidence boxes with ByteTrack IDs and use **Full resolution** for distant players. Turn on **Step both viewers together** and **Interactive boxes**, hover a box, then follow one track and jump between its appearances. Show asynchronous job progress/history. |
 | 4–5 min | Review classification mode and Team A/Team B/Unknown labels. Open Set Team Colors for real crop examples or demonstrate a manual correction. Explain that tactics/reports then require matching effective assignments; avoid editing the prepared match unless ready to recompute. |
-| 5–7 min | Open Match Analytics: Overview (KPIs and result availability), Tracks (one row per CV track, not per player: coverage banner → metrics table → track details → heatmap), Team Tactics (data basis, team comparison, centroid paths, time series). Explain units, observed coverage and null/unavailable values. |
-| 7–8 min | In Reports / Exports, show the current PDF summary, download it, then download player and team CSVs. Reports consume saved results and preserve historical artifacts. |
+| 5–7 min | Open Match Analytics: Overview (KPIs and result availability), Tracks (one row per CV track, not per player: coverage banner → metrics table → track details → heatmap or **Movement path**), Team Tactics (data basis, team comparison, centroid paths, time series). On Team Assignments, link a track to a squad player, then show the **Players** tab: totals cover only that player's linked tracks. Explain units, observed coverage and null/unavailable values. |
+| 7–8 min | In Reports / Exports, show the current PDF summary, download it, then download player and team CSVs. Reports consume saved results and preserve historical artifacts. In the **Annotated video** panel below, download an MP4 with team colours and linked names (generate it before the demo: it decodes every frame). |
 | 8–10 min | Show the separate Phase 15 SoccerNet summary and its limitations; demonstrate logout or a read-only role. |
 
 To process a new match, follow the order: upload/preparation → calibration → YOLO
@@ -155,6 +155,8 @@ weaker ([README validation summary](README.md#validation-summary)):
   track recall 0.204), and the event rules are unvalidated because no event ground
   truth exists. No xG is computed ([details](docs/BALL_AND_EVENTS.md)).
 - Visible-team geometry is descriptive and does not infer tactical quality.
+- Player names come only from staff links; a link names one track, and a player
+  whose identity switched to another track is not followed there.
 
 If a stage is unavailable during the demo, show its real state and explain the
 missing prerequisite. Never substitute fabricated results or label fixture data

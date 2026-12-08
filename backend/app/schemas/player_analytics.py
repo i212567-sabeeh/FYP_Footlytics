@@ -287,3 +287,45 @@ class TrackHeatmapRead(ObservationCoverage):
     total_occupancy_seconds: Nonnegative
     # Sparse occupied cells; omitted cells have zero occupancy.
     cells: list[HeatmapCell]
+
+
+class PathInterval(ReadModel):
+    """One measured movement window, or consecutive connected windows merged."""
+
+    track_id: Identifier
+    segment_id: Identifier
+    start_frame: Count
+    end_frame: Count
+    start_timestamp: Nonnegative
+    end_timestamp: Nonnegative
+    start_x: Finite
+    start_y: Finite
+    end_x: Finite
+    end_y: Finite
+    distance_metres: Nonnegative
+    speed_kmh: Nonnegative
+    above_sprint_threshold: bool
+    # 1 unless a long path was simplified for display.
+    merged_intervals: Annotated[int, Field(ge=1)] = 1
+
+
+class TrackPathRead(ObservationCoverage):
+    """The valid movement intervals behind a track's distance, in time order.
+
+    Gaps, rejected observations and excluded intervals are absent: nothing is
+    drawn where no movement was measured.
+    """
+
+    match_id: int
+    video_id: int
+    job_id: int
+    trajectory_job_id: int
+    track_id: Identifier
+    pitch_length_metres: Positive
+    pitch_width_metres: Positive
+    sprint_speed_threshold_mps: Positive
+    measured_interval_count: Count
+    total_distance_metres: Nonnegative
+    active_duration_seconds: Nonnegative
+    method: Literal["measured_intervals_v1"] = "measured_intervals_v1"
+    intervals: list[PathInterval]

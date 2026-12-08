@@ -10,6 +10,7 @@ import type { ProcessingJob } from '../media/types'
 import * as fixture from './__fixtures__/analytics'
 import { peakBasis, speedBasis, sprintText } from './format'
 import { HeatmapView } from './HeatmapPanel'
+import { PathView } from './MovementPath'
 import { centroidSegments, seriesPoints } from './series'
 import { TeamTacticsPanel } from './TeamTacticsPanel'
 import type { TeamAnalytics, TeamAssignment, TrackTeam } from './types'
@@ -32,15 +33,28 @@ async function defaultApi(input: RequestInfo | URL, options?: RequestInit): Prom
   if (path === '/api/matches/1/jobs/video-preparation') return json(null)
   if (path === '/api/matches/1/jobs') return json(page(state.jobs, url))
   if (path === '/api/matches/1/report') return json({ available: false, current: false, stale: false, job_id: null, summary: null })
+  if (path === '/api/matches/1/video-export') return json({ available: false, current: false, stale: false, job_id: null, summary: null, ball_available: false })
   if (path === '/api/matches/1/calibration') return json(null)
   if (path === '/api/matches/1/player-analytics') return state.missingPlayers
     ? json({ detail: 'Generate player analytics first.' }, 409) : json(page(fixture.players, url))
   if (path === '/api/matches/1/player-analytics/summary') return state.missingPlayers
     ? json({ detail: 'Generate player analytics first.' }, 409) : json(fixture.coverage)
-  if (/\/player-analytics\/\d+$/.test(path)) {
-    const result = fixture.players.find((row) => row.track_id === Number(path.split('/').at(-1)))
+  if (path === '/api/matches/1/linkable-players') return json(fixture.linkable)
+  if (path === '/api/matches/1/linked-players') return json(fixture.linkedPlayers)
+  if (/\/linked-players\/\d+\/heatmap$/.test(path)) return json(fixture.playerHeatmap)
+  if (/\/linked-players\/\d+\/path$/.test(path)) return json({ ...fixture.path, player_id: 21, player_name: 'Ava North', track_ids: [3, 17] })
+  if (options?.method === 'PATCH' && /\/tracks\/\d+\/player$/.test(path)) {
+    const trackId = Number(path.split('/').at(-2))
+    const { player_id: playerId } = JSON.parse(String(options.body)) as { player_id: number | null }
+    const name = fixture.linkable.find((player) => player.player_id === playerId)?.player_name ?? null
+    state.assignments = state.assignments.map((row) => row.track_id === trackId
+      ? { ...row, player_id: playerId, player_name: name, updated_by_user_id: 1, updated_at: '2026-10-04T13:05:00Z' } : row)
+    return json(state.assignments.find((row) => row.track_id === trackId))
+  }
+  if (/\/player-analytics\/\d+$/.test(path)) {    const result = fixture.players.find((row) => row.track_id === Number(path.split('/').at(-1)))
     return result ? json(result) : json({ detail: 'Track not found.' }, 404)
   }
+  if (path.endsWith('/path')) return json(fixture.path)
   if (path.endsWith('/heatmap')) return path.includes('/3/') ? json(fixture.heatmap)
     : json({ ...fixture.heatmap, track_id: 17, total_occupancy_seconds: 0, observed_coverage_percent: 0, coverage_warning: 'No usable observed intervals.', cells: [] })
   if (path === '/api/matches/1/trajectories/summary') return state.missingTrajectories
@@ -291,8 +305,91 @@ describe('observed occupancy heatmaps', () => {
   })
 })
 
-describe('descriptive team tactics', () => {
-  it('shows width along Y, depth along X and separate geometric metrics for both teams', async () => {
+describe('measured movement paths', () => {
+  it('draws each measured interval in pitch metres and highlights sprint-speed windows', () => {
+    render(<PathView data={fixture.path} subject="Track 3" />)
+    const pitch = screen.getByRole('img', { name: 'Track 3 measured movement path, 40 by 20 metres' })
+    expect(pitch).toHaveAttribute('viewBox', '0 0 40 20')
+    const lines = pitch.querySelectorAll('line[data-sprint]')
+    expect(lines).toHaveLength(3)
+    expect(lines[1]).toHaveAttribute('x1', '6'); expect(lines[1]).toHaveAttribute('x2', '10')
+    expect(lines[1]).toHaveAttribute('data-sprint', 'true'); expect(lines[0]).toHaveAttribute('data-sprint', 'false')
+    expect(lines[2]).toHaveAttribute('y1', '15'); expect(lines[2]).toHaveAttribute('x2', '24')
+    expect(lines[0]?.getAttribute('stroke')).not.toEqual(lines[1]?.getAttribute('stroke'))
+    expect(pitch.querySelector('[data-marker="start"]')).toHaveAttribute('cx', '5')
+    expect(pitch.querySelector('[data-marker="end"]')).toBeInTheDocument()
+    const legend = screen.getByLabelText('Path legend')
+    expect(legend).toHaveTextContent('At or above sprint speed (25.2 km/h)')
+    expect(legend).toHaveTextContent('Start 0:12'); expect(legend).toHaveTextContent('End 0:17')
+    expect(screen.getByText(/joined for display/)).toBeVisible()
+  })
+  it('says so when a track has no measured movement', () => {
+    render(<PathView data={{ ...fixture.path, intervals: [], measured_interval_count: 0, total_distance_metres: 0, active_duration_seconds: 0 }} subject="Track 17" />)
+    expect(screen.getByRole('status')).toHaveTextContent('No measured movement is available for Track 17.')
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  })
+  it('switches the selected track between its heatmap and its measured path', async () => {
+    renderPage(); await openTab('Tracks')
+    fireEvent.click(await screen.findByRole('button', { name: 'View Track 3' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Movement path' }))
+    expect(await screen.findByRole('img', { name: /Track 3 measured movement path/ })).toBeVisible()
+    expect(requests(/\/player-analytics\/3\/path$/)).toHaveLength(1)
+    expect(requests(/\/player-analytics\/3\/heatmap$/)).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Movement path' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Occupancy heatmap' }))
+    expect(await screen.findByRole('img', { name: /Track 3 occupancy heatmap/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Occupancy heatmap' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+describe('players linked to tracks', () => {
+  it('links a track to a squad player and names it on the Tracks tab', async () => {
+    renderPage(); await openTab('Team Assignments')
+    const select = await screen.findByLabelText('Player for Track 3')
+    await waitFor(() => expect(select).toBeEnabled())
+    expect(within(select).getByRole('group', { name: 'Team A' })).toHaveTextContent('#9 Ava North')
+    expect(within(select).getByRole('group', { name: 'Team B' })).toHaveTextContent('Bo South')
+    fireEvent.change(select, { target: { value: '21' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Link Track 3 to the chosen player' }))
+    expect(await screen.findByText('Linked Track 3 to Ava North.')).toBeVisible()
+    const mutation = fetchMock.mock.calls.find(([url, options]) => options?.method === 'PATCH' && String(url).endsWith('/tracks/3/player'))!
+    expect(JSON.parse(String(mutation[1]?.body))).toEqual({ player_id: 21 })
+    expect(await screen.findByRole('button', { name: 'Unlink Track 3' })).toBeVisible()
+    await openTab('Tracks')
+    expect(await screen.findByText('Ava North')).toBeVisible()
+  })
+  it('shows links read-only to club management without loading the squad', async () => {
+    state.role = 'club_management'
+    state.assignments = state.assignments.map((row) => row.track_id === 3 ? { ...row, player_id: 21, player_name: 'Ava North' } : row)
+    renderPage(); await openTab('Team Assignments')
+    expect(await screen.findByText('Ava North')).toBeVisible()
+    expect(screen.queryByLabelText('Player for Track 3')).not.toBeInTheDocument()
+    expect(requests(/linkable-players/)).toHaveLength(0)
+  })
+  it('totals linked tracks per player and opens their combined heatmap and path', async () => {
+    renderPage(); await openTab('Players')
+    const table = await screen.findByRole('region', { name: 'Linked player totals table' })
+    expect(within(table).getByRole('button', { name: 'View Ava North' })).toHaveTextContent('#9 Ava North')
+    expect(table).toHaveTextContent('3, 17'); expect(table).toHaveTextContent('412.5 m')
+    expect(table).toHaveTextContent('2 (1 of 2 tracks)')
+    expect(table).toHaveTextContent('Measured at the same time: Tracks 3 and 17.')
+    fireEvent.click(within(table).getByRole('button', { name: 'View Ava North' }))
+    expect(await screen.findByRole('img', { name: 'Ava North occupancy heatmap, 40 by 20 metres' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Movement path' }))
+    expect(await screen.findByRole('img', { name: /Ava North measured movement path/ })).toBeVisible()
+    expect(requests(/\/linked-players\/21\/path$/)).toHaveLength(1)
+  })
+  it('explains how to link players when none are linked', async () => {
+    fetchMock.mockImplementation((input, options) => String(input).endsWith('/linked-players')
+      ? Promise.resolve(json({ ...fixture.linkedPlayers, items: [] })) : defaultApi(input, options))
+    renderPage(); await openTab('Players')
+    expect(await screen.findByText(/No tracks are linked to players yet/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Link tracks' }))
+    expect(await screen.findByRole('tab', { name: 'Team Assignments' })).toHaveAttribute('aria-selected', 'true')
+  })
+})
+
+describe('descriptive team tactics', () => {  it('shows width along Y, depth along X and separate geometric metrics for both teams', async () => {
     renderPage(); await openTab('Team Tactics')
     await screen.findByRole('region', { name: 'Team A' })
     for (const [label, value] of [['Average width', '9.2 m'], ['Average depth', '16.8 m'], ['Average centroid (X, Y)', '14.25, 8.50 m'],
@@ -482,10 +579,11 @@ describe('availability and queued analytics', () => {
     await screen.findByRole('button', { name: 'Uploading…' })
     fireEvent.click(screen.getByRole('link', { name: 'View Analytics' }))
     await waitFor(() => expectMetric(panel('Analysis overview'), 'Analyzed tracks', '2'))
-    expect(screen.getAllByText('Wait for the video upload to finish.')).toHaveLength(2)
+    expect(screen.getAllByText('Wait for the video upload to finish.')).toHaveLength(3)
     expect(screen.getByRole('button', { name: 'Generate Track Analytics' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Generate Team Tactical Analytics' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Generate PDF Report' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Generate annotated video' })).toBeDisabled()
   })
   it('does not submit duplicate analytics jobs while the first request is pending', async () => {
     let finish!: (response: Response) => void
@@ -607,7 +705,7 @@ describe('analytics workspace', () => {
     expect(screen.getByRole('tabpanel')).toHaveAttribute('id', last.getAttribute('aria-controls'))
     fireEvent.keyDown(last, { key: 'ArrowRight' })
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveFocus()
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Tracks', 'Team Tactics', 'Heatmap', 'Team Assignments', 'Ball & Events'])
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Tracks', 'Players', 'Team Tactics', 'Heatmap', 'Team Assignments', 'Ball & Events'])
   })
   it('keeps the dashboard mounted and reports a failed background refresh inline', async () => {
     renderPage(); await openTab('Tracks')

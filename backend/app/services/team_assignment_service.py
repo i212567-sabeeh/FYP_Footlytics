@@ -81,3 +81,42 @@ def set_override(
     assignment.updated_at = utc_now()
     session.commit()
     return assignment
+
+
+def set_player(
+    session: Session,
+    user: User,
+    match_id: int,
+    track_id: int,
+    player_id: int | None,
+    settings: Settings,
+) -> TrackTeamAssignment:
+    """Name (or stop naming) the player behind one current track."""
+    from app.services.job_service import lock_match_for_media
+    from app.services.linked_player_service import check_link
+
+    match = lock_match_for_media(session, user, match_id)
+    version = tracking_version(
+        current_result(session, match, "tracking", settings).version
+    )
+    assignment = session.scalar(
+        assignment_query(match_id, version).where(
+            TrackTeamAssignment.track_id == track_id
+        )
+    )
+    if assignment is None:
+        raise DomainError(
+            404, "No current assignment for this track. Run team classification first."
+        )
+    if player_id != assignment.player_id:
+        assignment.player = (
+            None
+            if player_id is None
+            else check_link(
+                session, user, match, version, track_id, player_id, settings
+            )
+        )
+        assignment.updated_by_user_id = user.id
+        assignment.updated_at = utc_now()
+    session.commit()
+    return assignment

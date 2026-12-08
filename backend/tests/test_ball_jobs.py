@@ -401,9 +401,12 @@ def test_0017_round_trip_keeps_every_referencing_row_and_foreign_key(
                 "processing_job_events",
             )
         )
+        # Compare with the rows as 0017 left them: later revisions add columns.
+        command.downgrade(config, "0017_ball_and_events")
+        at_0017 = rows_by_table(connection)
         command.downgrade(config, "0016_processing_job_events")
         downgraded = rows_by_table(connection)
-        for name, rows in before.items():
+        for name, rows in at_0017.items():
             assert downgraded[name] == [
                 {key: value for key, value in row.items() if key not in NEW_COLUMNS}
                 for row in rows
@@ -425,7 +428,7 @@ def test_0017_round_trip_keeps_every_referencing_row_and_foreign_key(
         assert connection.execute(text("PRAGMA foreign_key_check")).all() == []
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0017_ball_and_events"
+            == "0019_video_export"
         )
 
 

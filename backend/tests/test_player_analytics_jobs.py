@@ -729,7 +729,7 @@ def test_stale_or_incomplete_bundles_are_not_current(
             fault
         ].updated_at = utc_now()
     session.commit()
-    for suffix in ("", "/7", "/7/heatmap"):
+    for suffix in ("", "/7", "/7/heatmap", "/7/path"):
         response = result(client, trajectories.match_id, coach_headers, suffix)
         assert response.status_code == 409 and "private" not in response.text
 
@@ -765,7 +765,7 @@ def test_role_permissions(
     headers = {
         "Authorization": f"Bearer {create_access_token(account['id'], settings)}"
     }
-    for suffix in ("", "/7", "/7/heatmap"):
+    for suffix in ("", "/7", "/7/heatmap", "/7/path"):
         assert (
             result(client, trajectories.match_id, headers, suffix).status_code == read
         )
@@ -781,7 +781,7 @@ def test_role_permissions(
 def test_cross_club_and_anonymous_denied(client, domain, coach_headers, queue):
     match_id = domain["matches"][1]["id"]
     for headers, status in ((coach_headers, 404), ({}, 401)):
-        for suffix in ("", "/7", "/7/heatmap"):
+        for suffix in ("", "/7", "/7/heatmap", "/7/path"):
             assert result(client, match_id, headers, suffix).status_code == status
         assert (
             client.post(
@@ -794,7 +794,16 @@ def test_cross_club_and_anonymous_denied(client, domain, coach_headers, queue):
 
 @pytest.mark.parametrize(
     "suffix",
-    ["/0", "/-1", "/bad", f"/{2**63}", "/1.5/heatmap", "?limit=101", "?offset=-1"],
+    [
+        "/0",
+        "/-1",
+        "/bad",
+        f"/{2**63}",
+        "/1.5/heatmap",
+        "/1.5/path",
+        "?limit=101",
+        "?offset=-1",
+    ],
 )
 def test_invalid_api_parameters_rejected(client, domain, coach_headers, suffix):
     assert (
@@ -937,48 +946,11 @@ def rewrite_csv(path, columns, rows):
         writer.writerows([{key: row[key] for key in columns} for row in rows])
 
 
-def test_realistic_synthetic_smoke_with_api_reload(
-    client,
-    coordinates,
-    tracks,
-    detections,
-    source_video,
-    settings,
-    session,
-    engine,
-    coach_headers,
-    queue,
-    record_property,
+def publish_synthetic_pipeline(
+    session, settings, source_video, detections, tracks, coordinates, points
 ):
-    # Explicit saved artifacts, no detector/tracker/mapper/cleaner is executed.
-    points = [
-        point(0, 1, 1, track=3),
-        point(0.5, 2, 1, track=3),
-        point(1, 6, 1, track=3),
-        point(1.5, 10, 1, track=3),
-        point(2, 11, 1, track=3),
-        point(2.25, 13, 1, track=3),
-        point(2.5, None, track=3),
-        point(3, 14, 1, track=3),
-        point(3.5, 15, 1, track=3),
-        point(6, 15, 5, track=3, segment=2),
-        point(7, 18, 9, track=3, segment=2),
-        point(0, 5, 12, track=7),
-        point(1, 8, 16, track=7),
-        point(2.5, 8, 19, track=7),
-    ]
-    # Quarter-second samples use an actual tiny 20fps video (160 small frames).
-    points = [
-        point(
-            p.timestamp,
-            p.clean[0] if p.clean else None,
-            p.clean[1] if p.clean else 0,
-            track=p.track_id,
-            segment=p.segment_id,
-            frame=round(p.timestamp * 20),
-        )
-        for p in points
-    ]
+    """Make the saved detection, tracking and coordinate results hold exactly
+    these 20 fps points on a real tiny 8 s video, then publish trajectories."""
     video = source_video[0]
     video_path = settings.storage_dir / video.relative_storage_path
     writer = cv2.VideoWriter(
@@ -1043,6 +1015,11 @@ def test_realistic_synthetic_smoke_with_api_reload(
         "processed_frames": 160,
         "total_detections": len(points),
         "total_track_rows": len(points),
+        **(
+            {"unique_tracks": len({p.track_id for p in points})}
+            if "unique_tracks" in tracks.tracking_summary
+            else {}
+        ),
     }
     rewrite_csv(
         settings.storage_dir / tracks.artifact_relative_path, TRACK_COLUMNS, source_rows
@@ -1059,13 +1036,62 @@ def test_realistic_synthetic_smoke_with_api_reload(
         **coordinates.coordinate_summary,
         "total_rows": len(points),
         "valid_mapped_rows": len(points),
-        "inside_pitch_rows": len(points) - 1,
-        "outside_pitch_rows": 1,
-        "last_frame": 140,
+        "inside_pitch_rows": sum(p.clean is not None for p in points),
+        "outside_pitch_rows": sum(p.clean is None for p in points),
+        "unique_tracks": len({p.track_id for p in points}),
+        "first_frame": min(p.frame for p in points),
+        "last_frame": max(p.frame for p in points),
         "artifact_version": file_version(coordinate_path),
     }
     session.commit()
-    trajectories = publish_trajectories(session, settings, coordinates, points)
+    return publish_trajectories(session, settings, coordinates, points)
+
+
+def test_realistic_synthetic_smoke_with_api_reload(
+    client,
+    coordinates,
+    tracks,
+    detections,
+    source_video,
+    settings,
+    session,
+    engine,
+    coach_headers,
+    queue,
+    record_property,
+):
+    # Explicit saved artifacts, no detector/tracker/mapper/cleaner is executed.
+    points = [
+        point(0, 1, 1, track=3),
+        point(0.5, 2, 1, track=3),
+        point(1, 6, 1, track=3),
+        point(1.5, 10, 1, track=3),
+        point(2, 11, 1, track=3),
+        point(2.25, 13, 1, track=3),
+        point(2.5, None, track=3),
+        point(3, 14, 1, track=3),
+        point(3.5, 15, 1, track=3),
+        point(6, 15, 5, track=3, segment=2),
+        point(7, 18, 9, track=3, segment=2),
+        point(0, 5, 12, track=7),
+        point(1, 8, 16, track=7),
+        point(2.5, 8, 19, track=7),
+    ]
+    # Quarter-second samples use an actual tiny 20fps video (160 small frames).
+    points = [
+        point(
+            p.timestamp,
+            p.clean[0] if p.clean else None,
+            p.clean[1] if p.clean else 0,
+            track=p.track_id,
+            segment=p.segment_id,
+            frame=round(p.timestamp * 20),
+        )
+        for p in points
+    ]
+    trajectories = publish_synthetic_pipeline(
+        session, settings, source_video, detections, tracks, coordinates, points
+    )
     job = enqueue(client, trajectories.match_id, coach_headers)
     worker.analyze_players(job["id"], 0)
     response = result(client, trajectories.match_id, coach_headers)

@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     job_queued_stale_seconds: int = Field(default=600, ge=30, le=86400)
     job_running_stale_seconds: int = Field(default=900, ge=60, le=86400)
     ffprobe_path: str = "ffprobe"
+    # Annotated video export: H.264 needs ffmpeg with libx264; without it the
+    # export falls back to OpenCV's MPEG-4 Part 2 encoder and warns.
+    ffmpeg_path: str = "ffmpeg"
+    video_export_max_width: int = Field(default=1280, ge=320, le=3840)
     video_inspection_timeout_seconds: float = Field(default=30, gt=0, le=120)
     yolo_model: str = "yolo11n.pt"
     yolo_confidence: float = Field(default=0.25, gt=0, le=1, allow_inf_nan=False)

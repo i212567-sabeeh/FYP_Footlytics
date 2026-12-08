@@ -8,7 +8,12 @@ from app.auth.dependencies import require_roles
 from app.database.dependencies import DatabaseSession
 from app.models.user import User
 from app.schemas.football import Identifier
-from app.schemas.review import DetectionReviewSummary, TrackingReviewSummary
+from app.schemas.review import (
+    DetectionReviewSummary,
+    ReviewBoxes,
+    TrackAppearances,
+    TrackingReviewSummary,
+)
 from app.services import review_service
 
 router = APIRouter(prefix="/matches", tags=["computer vision review"])
@@ -54,6 +59,10 @@ def _preview(
         job_id,
         job_updated_at,
     )
+    return _jpeg(frame, result_job_id, updated_at)
+
+
+def _jpeg(frame, result_job_id: int, updated_at: str) -> Response:
     return Response(
         frame.jpeg,
         media_type="image/jpeg",
@@ -118,6 +127,127 @@ def tracking_preview(
         session,
         user,
         frame_number,
+        job_id,
+        job_updated_at,
+    )
+
+
+@router.get(
+    "/{match_id}/detections/frame",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
+def detection_frame(
+    match_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: ReviewReader,
+    frame_number: Annotated[int, Query(ge=0)],
+    job_id: Annotated[int | None, Query(gt=0)] = None,
+    job_updated_at: datetime | None = None,
+):
+    return _jpeg(
+        *review_service.get_frame(
+            session,
+            user,
+            match_id,
+            "detections",
+            request.app.state.settings,
+            frame_number,
+            job_id,
+            job_updated_at,
+        )
+    )
+
+
+@router.get(
+    "/{match_id}/tracking/frame",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
+def tracking_frame(
+    match_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: ReviewReader,
+    frame_number: Annotated[int, Query(ge=0)],
+    job_id: Annotated[int | None, Query(gt=0)] = None,
+    job_updated_at: datetime | None = None,
+):
+    return _jpeg(
+        *review_service.get_frame(
+            session,
+            user,
+            match_id,
+            "tracking",
+            request.app.state.settings,
+            frame_number,
+            job_id,
+            job_updated_at,
+        )
+    )
+
+
+@router.get("/{match_id}/detections/boxes", response_model=ReviewBoxes)
+def detection_boxes(
+    match_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: ReviewReader,
+    frame_number: Annotated[int | None, Query(ge=0)] = None,
+    job_id: Annotated[int | None, Query(gt=0)] = None,
+    job_updated_at: datetime | None = None,
+):
+    return review_service.get_boxes(
+        session,
+        user,
+        match_id,
+        "detections",
+        request.app.state.settings,
+        frame_number,
+        job_id,
+        job_updated_at,
+    )
+
+
+@router.get("/{match_id}/tracking/boxes", response_model=ReviewBoxes)
+def tracking_boxes(
+    match_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: ReviewReader,
+    frame_number: Annotated[int | None, Query(ge=0)] = None,
+    job_id: Annotated[int | None, Query(gt=0)] = None,
+    job_updated_at: datetime | None = None,
+):
+    return review_service.get_boxes(
+        session,
+        user,
+        match_id,
+        "tracking",
+        request.app.state.settings,
+        frame_number,
+        job_id,
+        job_updated_at,
+    )
+
+
+@router.get("/{match_id}/tracking/tracks/{track_id}", response_model=TrackAppearances)
+def tracking_track(
+    match_id: Identifier,
+    track_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: ReviewReader,
+    job_id: Annotated[int | None, Query(gt=0)] = None,
+    job_updated_at: datetime | None = None,
+):
+    return review_service.get_track(
+        session,
+        user,
+        match_id,
+        track_id,
+        request.app.state.settings,
         job_id,
         job_updated_at,
     )

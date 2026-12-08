@@ -15,6 +15,7 @@ from app.schemas.team_analytics import TacticsSummary
 from app.schemas.team_assignment import ClassificationSummary
 from app.schemas.tracking import TrackingSummary
 from app.schemas.trajectories import TrajectorySummary
+from app.schemas.video_export import VideoExportSummary
 
 
 class MatchVideoRead(ReadModel):
@@ -86,6 +87,7 @@ class ProcessingJobRead(ReadModel):
     report_summary: ReportSummary | None
     ball_summary: BallSummary | None = None
     event_summary: EventSummary | None = None
+    export_summary: VideoExportSummary | None = None
     created_at: datetime
     updated_at: datetime
     # Present only for queued or running jobs.

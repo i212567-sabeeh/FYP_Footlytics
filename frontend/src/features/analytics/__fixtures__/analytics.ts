@@ -2,8 +2,8 @@
 import type { User } from '../../auth/types'
 import type { FootballMatch } from '../../football/types'
 import type { MatchVideo, ProcessingJob } from '../../media/types'
-import type { BallResult, EventsResult, MatchEvent, PlayerAnalytics, TeamAnalytics, TeamAssignment, TeamSnapshot, TrackCoverageSummary, TrackHeatmap,
-  TrajectoryResult } from '../types'
+import type { BallResult, EventsResult, LinkablePlayer, LinkedPlayers, MatchEvent, PlayerAnalytics, PlayerHeatmap, TeamAnalytics, TeamAssignment, TeamSnapshot, TrackCoverageSummary, TrackHeatmap,
+  TrackPath, TrajectoryResult } from '../types'
 
 export const date = '2026-10-04T12:00:00Z'
 export const user: User = { id: 1, email: 'analytics@example.com', full_name: 'Analytics Coach', roles: ['coach'], is_active: true, created_at: date, updated_at: date }
@@ -53,6 +53,39 @@ export const heatmap: TrackHeatmap = {
     { track_id: 3, x_bin: 1, y_bin: 2, x_min: 10, x_max: 20, y_min: 10, y_max: 15, occupancy_seconds: 13, occupancy_fraction: 0.2 },
     { track_id: 3, x_bin: 3, y_bin: 0, x_min: 30, x_max: 40, y_min: 0, y_max: 5, occupancy_seconds: 52, occupancy_fraction: 0.8 },
   ],
+}
+export const path: TrackPath = {
+  video_duration_seconds: 300, observed_coverage_percent: 21.6666666666667, coverage_warning: null,
+  match_id: 1, video_id: 2, job_id: 11, trajectory_job_id: 10, track_id: 3,
+  pitch_length_metres: 40, pitch_width_metres: 20, sprint_speed_threshold_mps: 7,
+  measured_interval_count: 4, total_distance_metres: 9, active_duration_seconds: 2, method: 'measured_intervals_v1',
+  intervals: [
+    { track_id: 3, segment_id: 1, start_frame: 0, end_frame: 5, start_timestamp: 12, end_timestamp: 12.5, start_x: 5, start_y: 4, end_x: 6, end_y: 4,
+      distance_metres: 1, speed_kmh: 7.2, above_sprint_threshold: false, merged_intervals: 1 },
+    { track_id: 3, segment_id: 1, start_frame: 5, end_frame: 10, start_timestamp: 12.5, end_timestamp: 13, start_x: 6, start_y: 4, end_x: 10, end_y: 4,
+      distance_metres: 4, speed_kmh: 28.8, above_sprint_threshold: true, merged_intervals: 1 },
+    { track_id: 3, segment_id: 2, start_frame: 40, end_frame: 50, start_timestamp: 15.5, end_timestamp: 16.5, start_x: 20, start_y: 15, end_x: 24, end_y: 15,
+      distance_metres: 4, speed_kmh: 14.4, above_sprint_threshold: false, merged_intervals: 2 },
+  ],
+}
+export const linkable: LinkablePlayer[] = [
+  { player_id: 21, player_name: 'Ava North', teams: ['team_a'], shirt_number: 9 },
+  { player_id: 22, player_name: 'Bo South', teams: ['team_b'], shirt_number: null },
+]
+export const linkedPlayers: LinkedPlayers = {
+  match_id: 1, video_id: 2, job_id: 11, trajectory_job_id: 10, video_duration_seconds: 300,
+  items: [{
+    player_id: 21, player_name: 'Ava North', teams: ['team_a'], shirt_number: 9, track_ids: [3, 17], analyzed_track_ids: [3, 17],
+    active_duration_seconds: 90, total_distance_metres: 412.5, average_speed_kmh: 16.5, max_speed_kmh: 31.2, peak_speed_kmh: 27.4,
+    sprint_count: 2, sprint_distance_metres: 38, sprint_eligible_tracks: 1, first_timestamp: 4, last_timestamp: 280,
+    video_duration_seconds: 300, observed_coverage_percent: 30, coverage_warning: null, simultaneous_track_pairs: [[3, 17]],
+  }],
+}
+export const playerHeatmap: PlayerHeatmap = {
+  video_duration_seconds: 300, observed_coverage_percent: 30, coverage_warning: null,
+  match_id: 1, video_id: 2, job_id: 11, trajectory_job_id: 10, player_id: 21, player_name: 'Ava North', track_ids: [3, 17],
+  pitch_length_metres: 40, pitch_width_metres: 20, bins_x: 4, bins_y: 4, method: 'interval_start_time_weighted', total_occupancy_seconds: 90,
+  cells: [{ x_bin: 0, y_bin: 0, x_min: 0, x_max: 10, y_min: 0, y_max: 5, occupancy_seconds: 90, occupancy_fraction: 1 }],
 }
 export const tactics: TeamAnalytics = { match_id: 1, video_id: 2, job_id: 12,
   summary: { source_rows: 18, usable_rows: 16, rejected_rows: 2, assigned_rows: 14, unknown_rows: 2, observed_frames: 4,

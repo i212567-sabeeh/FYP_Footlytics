@@ -1,9 +1,10 @@
 import { useRef, type KeyboardEvent } from 'react'
-import { Activity, CircleDot, Flame, LayoutDashboard, Network, Tags } from 'lucide-react'
+import { Activity, CircleDot, Flame, LayoutDashboard, Network, Tags, UsersRound } from 'lucide-react'
 
 const ANALYTICS_TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
   { key: 'players', label: 'Tracks', icon: Activity },
+  { key: 'linked', label: 'Players', icon: UsersRound },
   { key: 'tactics', label: 'Team Tactics', icon: Network },
   { key: 'heatmap', label: 'Heatmap', icon: Flame },
   { key: 'assignments', label: 'Team Assignments', icon: Tags },

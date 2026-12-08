@@ -10,13 +10,14 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.models.user import User
 from app.schemas.calibration import CalibrationQualityRead
+from app.schemas.linked_players import LinkedPlayerAnalytics
 from app.schemas.player_analytics import (
     TrackAnalytics,
     TrackCoverageSummary,
     TrackHeatmapRead,
 )
 from app.schemas.team_analytics import TeamTacticalSummary
-from app.services import calibration_service
+from app.services import calibration_service, linked_player_service
 from app.services import player_analytics_service as player_service
 from app.services import team_analytics_service as team_service
 from app.services.domain_common import DomainError
@@ -51,6 +52,9 @@ class ReportData:
     assigned_positions: tuple[int, int] | None = None
     # Track ID to "manual", "user_seeded" or "automatic" label provenance.
     label_sources: dict[int, str] | None = None
+    # Staff links: Track ID to player name, and per-player totals.
+    player_names: dict[int, str] | None = None
+    linked_players: list[LinkedPlayerAnalytics] | None = None
 
 
 def longest_observed(rows: list[TrackAnalytics]) -> list[TrackAnalytics]:
@@ -118,6 +122,20 @@ def load_report_data(
         session, user, inputs.metadata["match_id"]
     )
     tactics = inputs.tactics.summary if inputs.tactics else None
+    linked = (
+        linked_player_service.summarize(
+            inputs.players,
+            inputs.links,
+            inputs.people,
+            {
+                row.track_id: row
+                for row in players
+                if row.track_id in inputs.player_names
+            },
+        )
+        if inputs.links and inputs.players is not None and players is not None
+        else None
+    )
     return ReportData(
         inputs.metadata,
         generated_at,
@@ -142,4 +160,6 @@ def load_report_data(
         calibration_service.calibration_quality(calibration) if calibration else None,
         (tactics.assigned_rows, tactics.usable_rows) if tactics else None,
         inputs.label_sources,
+        inputs.player_names or None,
+        linked,
     )

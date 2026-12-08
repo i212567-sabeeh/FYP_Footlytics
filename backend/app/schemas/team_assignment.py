@@ -4,12 +4,17 @@ from typing import Literal
 from pydantic import Field
 
 from app.core.teams import TrackTeam
-from app.schemas.football import ReadModel, RequestModel
+from app.schemas.football import Identifier, ReadModel, RequestModel
 
 
 class TeamOverride(RequestModel):
     # Explicit null clears the override. An omitted field is not a clear request.
     team: TrackTeam | None
+
+
+class PlayerLink(RequestModel):
+    # Explicit null removes the link. An omitted field is not a clear request.
+    player_id: Identifier | None
 
 
 class ClassificationProvenance(ReadModel):
@@ -35,6 +40,9 @@ class TeamAssignmentRead(ReadModel):
     updated_by_user_id: int | None
     created_at: datetime
     updated_at: datetime
+    # Staff-entered player named by this track, if any.
+    player_id: int | None = None
+    player_name: str | None = None
 
 
 class ClassificationDiagnostics(ReadModel):

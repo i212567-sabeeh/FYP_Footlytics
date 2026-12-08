@@ -7,6 +7,7 @@ from app.api.clubs import router as clubs_router
 from app.api.coordinates import router as coordinates_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
+from app.api.linked_players import router as linked_players_router
 from app.api.match_events import router as match_events_router
 from app.api.matches import router as matches_router
 from app.api.player_analytics import router as player_analytics_router
@@ -20,6 +21,7 @@ from app.api.team_colors import router as team_colors_router
 from app.api.teams import router as teams_router
 from app.api.trajectories import router as trajectories_router
 from app.api.users import router as users_router
+from app.api.video_export import router as video_export_router
 from app.api.videos import router as videos_router
 
 
@@ -41,6 +43,7 @@ api_router.include_router(jobs_router)
 api_router.include_router(calibration_router)
 api_router.include_router(review_router)
 api_router.include_router(team_assignments_router)
+api_router.include_router(linked_players_router)
 api_router.include_router(team_colors_router)
 api_router.include_router(coordinates_router)
 api_router.include_router(trajectories_router)
@@ -49,3 +52,4 @@ api_router.include_router(team_analytics_router)
 api_router.include_router(reports_router)
 api_router.include_router(ball_router)
 api_router.include_router(match_events_router)
+api_router.include_router(video_export_router)

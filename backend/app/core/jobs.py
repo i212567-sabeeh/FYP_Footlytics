@@ -15,6 +15,8 @@ class JobType(StrEnum):
     # depend on them.
     BALL_TRACKING = "ball_tracking"
     MATCH_EVENTS = "match_events"
+    # A presentation of saved results: an annotated MP4 for download.
+    VIDEO_EXPORT = "video_export"
 
 
 class JobStatus(StrEnum):

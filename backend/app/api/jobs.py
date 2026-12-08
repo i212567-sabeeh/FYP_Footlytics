@@ -230,6 +230,26 @@ def create_match_events(
     return _describe(job, request, workers)
 
 
+@router.post(
+    "/matches/{match_id}/jobs/video-export",
+    response_model=ProcessingJobRead,
+    status_code=202,
+)
+def create_video_export(
+    match_id: Identifier,
+    request: Request,
+    session: DatabaseSession,
+    user: MatchEditor,
+    queue: QueueDependency,
+    workers: WorkerStatusDependency,
+    ball_trail: bool = False,
+):
+    job = job_service.create_video_export(
+        session, user, match_id, queue, request.app.state.settings, ball_trail
+    )
+    return _describe(job, request, workers)
+
+
 @router.get(
     "/matches/{match_id}/jobs/video-preparation",
     response_model=ProcessingJobRead | None,

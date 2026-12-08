@@ -25,6 +25,7 @@ from app.services.coordinate_service import current_coordinates
 from app.services.detection_inputs import current_calibration, snapshot
 from app.services.domain_common import DomainError, page_results
 from app.services.event_inputs import current_event_inputs
+from app.services.export_inputs import capture_export
 from app.services.match_service import get_match
 from app.services.report_inputs import capture_inputs
 from app.services.result_inputs import current_result
@@ -176,6 +177,8 @@ def _enqueue(session: Session, job: ProcessingJob, queue: JobQueue) -> Processin
             queue.enqueue_ball_tracking(job_id, attempt, rq_id, video_seconds=seconds)
         elif job.job_type == JobType.MATCH_EVENTS:
             queue.enqueue_match_events(job_id, attempt, rq_id, video_seconds=seconds)
+        elif job.job_type == JobType.VIDEO_EXPORT:
+            queue.enqueue_video_export(job_id, attempt, rq_id, video_seconds=seconds)
         else:
             queue.enqueue_video_preparation(job_id, attempt, rq_id)
     except Exception:
@@ -268,6 +271,7 @@ def _create_job(
     queue: JobQueue,
     job_type: JobType,
     settings: Settings | None = None,
+    ball_trail: bool = False,
 ) -> ProcessingJob:
     match = lock_match_for_media(session, user, match_id)
     video = _source_video(session, match_id)
@@ -294,6 +298,7 @@ def _create_job(
     assignments = None
     report = None
     ball = None
+    export = None
     if job_type == JobType.PLAYER_TRACKING:
         assert settings is not None and calibration is not None
         _, detections = current_detection(session, match, video, calibration, settings)
@@ -327,6 +332,9 @@ def _create_job(
         ball = inputs.ball.version
         trajectories = inputs.trajectories.version
         assignments = inputs.assignment_version
+    if job_type == JobType.VIDEO_EXPORT:
+        assert settings is not None
+        export = capture_export(session, match, settings, ball_trail).snapshot
     job = ProcessingJob(
         match_id=match_id,
         video_id=video.id,
@@ -340,6 +348,7 @@ def _create_job(
         assignment_snapshot=assignments,
         report_snapshot=report,
         ball_snapshot=ball,
+        export_snapshot=export,
         status=JobStatus.QUEUED,
         progress_percent=0,
         current_stage="queued",
@@ -420,6 +429,19 @@ def create_match_events(
     return _create_job(session, user, match_id, queue, JobType.MATCH_EVENTS, settings)
 
 
+def create_video_export(
+    session: Session,
+    user: User,
+    match_id: int,
+    queue: JobQueue,
+    settings: Settings,
+    ball_trail: bool = False,
+) -> ProcessingJob:
+    return _create_job(
+        session, user, match_id, queue, JobType.VIDEO_EXPORT, settings, ball_trail
+    )
+
+
 def retry_job(
     session: Session, user: User, job_id: int, queue: JobQueue, settings: Settings
 ) -> ProcessingJob:
@@ -476,6 +498,12 @@ def retry_job(
         job.ball_snapshot = inputs.ball.version
         job.trajectory_snapshot = inputs.trajectories.version
         job.assignment_snapshot = inputs.assignment_version
+    if job.job_type == JobType.VIDEO_EXPORT:
+        # A retry keeps the ball-trail choice and exports the current results.
+        ball_trail = bool((job.export_snapshot or {}).get("ball_trail"))
+        job.export_snapshot = capture_export(
+            session, match, settings, ball_trail
+        ).snapshot
     # The row is reset for the next attempt; keep the replaced outcome on record.
     session.add(
         ProcessingJobEvent(
@@ -503,6 +531,7 @@ def retry_job(
     job.report_summary = None
     job.ball_summary = None
     job.event_summary = None
+    job.export_summary = None
     job.artifact_relative_path = None
     job.status = JobStatus.QUEUED
     job.current_stage = "queued"

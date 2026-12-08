@@ -19,10 +19,13 @@ from app.models.user import User
 from app.schemas.football import Page
 from app.schemas.player_analytics import (
     AnalyticsSummary,
+    MovementInterval,
+    PathInterval,
     TrackAnalytics,
     TrackAnalyticsRead,
     TrackCoverageSummary,
     TrackHeatmapRead,
+    TrackPathRead,
 )
 from app.services.analytics_artifacts import MODELS, accepted_columns, read_rows
 from app.services.domain_common import DomainError
@@ -37,6 +40,9 @@ UNAVAILABLE = "The player analytics bundle or summary is invalid or unavailable.
 # this, or for under LOW_COVERAGE_PERCENT of the video, is flagged as a fragment.
 SHORT_FRAGMENT_SECONDS = 15.0
 LOW_COVERAGE_PERCENT = 20.0
+# Longer paths are returned as merged connected windows: a 90-minute track at
+# 0.2 s windows has tens of thousands of intervals.
+PATH_INTERVAL_LIMIT = 2000
 
 
 @dataclass(frozen=True)
@@ -264,6 +270,113 @@ def get_heatmap(
             track.active_duration_seconds, source.video_duration_seconds
         ),
         cells=cells,
+    )
+
+
+def _path_interval(rows: list[MovementInterval]) -> PathInterval:
+    first, last = rows[0], rows[-1]
+    distance = sum(row.distance_metres for row in rows)
+    seconds = sum(row.dt_seconds for row in rows)
+    return PathInterval(
+        track_id=first.track_id,
+        segment_id=first.segment_id,
+        start_frame=first.start_frame,
+        end_frame=last.end_frame,
+        start_timestamp=first.start_timestamp,
+        end_timestamp=last.end_timestamp,
+        start_x=first.start_x,
+        start_y=first.start_y,
+        end_x=last.end_x,
+        end_y=last.end_y,
+        distance_metres=distance,
+        speed_kmh=first.speed_kmh if len(rows) == 1 else distance / seconds * 3.6,
+        above_sprint_threshold=any(row.above_sprint_threshold for row in rows),
+        merged_intervals=len(rows),
+    )
+
+
+def simplify_path(
+    rows: list[MovementInterval], limit: int = PATH_INTERVAL_LIMIT
+) -> list[PathInterval]:
+    """Merge runs of connected windows so a long path stays near `limit` items.
+
+    Windows join only within one track and segment and when one starts at the
+    frame where the previous one ended, so a gap or an excluded interval is never
+    bridged.
+    """
+    size = max(1, math.ceil(len(rows) / limit))
+    path: list[PathInterval] = []
+    group: list[MovementInterval] = []
+    for row in rows:
+        if group and (
+            len(group) == size
+            or row.track_id != group[-1].track_id
+            or row.segment_id != group[-1].segment_id
+            or row.start_frame != group[-1].end_frame
+        ):
+            path.append(_path_interval(group))
+            group = []
+        group.append(row)
+    if group:
+        path.append(_path_interval(group))
+    return path
+
+
+def intervals_by_track(
+    source: AnalyticsSource, tracks: dict[int, TrackAnalytics]
+) -> dict[int, list[MovementInterval]]:
+    """The saved intervals of some tracks, each checked against its metrics."""
+    found: dict[int, list[MovementInterval]] = {track_id: [] for track_id in tracks}
+    last = max(tracks, default=0)
+    with closing(_rows(source, "intervals")) as stream:
+        for row in stream:
+            if row.track_id > last:
+                break
+            if row.track_id in found:
+                found[row.track_id].append(row)
+    for track_id, rows in found.items():
+        track = tracks[track_id]
+        if len(rows) != track.valid_interval_count or not math.isclose(
+            sum(row.distance_metres for row in rows),
+            track.total_distance_metres,
+            rel_tol=1e-9,
+            abs_tol=1e-6,
+        ):
+            raise DomainError(409, UNAVAILABLE)
+    return found
+
+
+def tracks_by_id(
+    source: AnalyticsSource, track_ids: set[int]
+) -> dict[int, TrackAnalytics]:
+    """Saved metrics for the requested tracks that the analytics contain."""
+    found = {}
+    with closing(_rows(source, "players")) as rows:
+        for row in rows:
+            if row.track_id in track_ids:
+                found[row.track_id] = row
+    return found
+
+
+def get_path(
+    session: Session, user: User, match_id: int, track_id: int, settings: Settings
+) -> TrackPathRead:
+    source = _current(session, user, match_id, settings)
+    track = _track(source, track_id)
+    rows = intervals_by_track(source, {track_id: track})[track_id]
+    return TrackPathRead(
+        **source.identity,
+        track_id=track_id,
+        pitch_length_metres=source.summary.pitch_length_metres,
+        pitch_width_metres=source.summary.pitch_width_metres,
+        sprint_speed_threshold_mps=source.summary.sprint_speed_threshold_mps,
+        measured_interval_count=len(rows),
+        total_distance_metres=track.total_distance_metres,
+        active_duration_seconds=track.active_duration_seconds,
+        **observation_coverage(
+            track.active_duration_seconds, source.video_duration_seconds
+        ),
+        intervals=simplify_path(rows),
     )
 
 

@@ -29,7 +29,10 @@ results and supports manual team corrections. Match PDFs and player/team CSV
 exports present the same saved results without rerunning CV or analytics.
 Missing analytics always use an empty state. An experimental Ball & Events tab
 adds pretrained ball tracking and rule-based possession, pass, turnover and
-shot-candidate inference, outside the reports and exports.
+shot-candidate inference, outside the reports and exports. Later additions link
+tracks to named squad players, draw measured movement paths, make the review
+interactive and export an annotated video
+([Post-core additions](#post-core-additions--named-players-paths-review-and-annotated-video)).
 
 See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for all 18 phases.
 **Phase 5 — COMPLETE. Phase 6 — COMPLETE. Phase 7 — COMPLETE. Phase 8 — COMPLETE. Phase 9 — COMPLETE. Phase 10 — COMPLETE. Phase 11 — COMPLETE. Phase 12 — COMPLETE. Phase 13 — COMPLETE. Phase 14 — COMPLETE.**
@@ -105,7 +108,7 @@ FYP_Footlytics/
 |   |   |-- api/ analytics/ auth/ core/ cv/ database/ evaluation/
 |   |   |-- models/ reports/ schemas/ services/ workers/
 |   |   `-- main.py
-|   |-- alembic/versions/ (0001_users_and_roles through 0017_ball_and_events)
+|   |-- alembic/versions/ (0001_users_and_roles through 0019_video_export)
 |   |-- tests/
 |   `-- alembic.ini, requirements*.txt, requirements-dev.lock, requirements-wsl-cpu.lock, pyproject.toml
 |-- storage/
@@ -197,7 +200,7 @@ python scripts/create_admin.py --email admin@example.com --name "FOOTLYTICS Admi
 ```
 
 Choose the password at the secure prompts; there is no default password. The
-current unique migration head is `0017_ball_and_events`. Never downgrade the
+current unique migration head is `0019_video_export`. Never downgrade the
 development database to check migrations: pytest uses temporary databases.
 
 ### Start Redis, API and worker (separate Ubuntu terminals)
@@ -298,6 +301,8 @@ it currently has no effect and the individual settings below decide processing.
 | `SIGNUP_RATE_LIMIT` | `10` sign-up requests per client address within the window, then 429 with `Retry-After` |
 | `SIGNUP_RATE_WINDOW_SECONDS` | `3600`; sliding window for sign-up requests |
 | `FFPROBE_PATH` | `ffprobe`; executable name or administrator-configured path |
+| `FFMPEG_PATH` | `ffmpeg`; the annotated video export encodes H.264 with its libx264, or falls back to OpenCV's MPEG-4 Part 2 with a warning |
+| `VIDEO_EXPORT_MAX_WIDTH` | `1280` (320–3840); wider annotated videos are scaled down to it, keeping the aspect ratio |
 | `VIDEO_INSPECTION_TIMEOUT_SECONDS` | `30` per metadata/decode subprocess |
 | `REDIS_URL` | `redis://localhost:6379/0` |
 | `RQ_QUEUE_NAME` | `video-processing` |
@@ -443,8 +448,10 @@ do not overwrite accounts or requests, and concurrent reviews accept only one
 decision. Run `python -m alembic -c backend/alembic.ini upgrade head` before
 starting the updated API/worker. Migration `0014_signup_requested_role` preserves
 legacy requests; `0015_team_color_prototypes` adds versioned team-color evidence;
-`0016_processing_job_events` adds the append-only job recovery audit and
-`0017_ball_and_events` the experimental ball and event jobs (both additive).
+`0016_processing_job_events` adds the append-only job recovery audit,
+`0017_ball_and_events` the experimental ball and event jobs,
+`0018_track_player_links` the staff links from tracks to squad players and
+`0019_video_export` the annotated video export job (all additive).
 Restart already-running API/worker processes after code or migration changes.
 An older API rejects `requested_role` as an unexpected field.
 
@@ -1012,6 +1019,18 @@ Protected endpoints:
 - `GET /api/matches/{match_id}/detections/preview?frame_number=...`
 - `GET /api/matches/{match_id}/tracking/summary`
 - `GET /api/matches/{match_id}/tracking/preview?frame_number=...`
+- `GET /api/matches/{match_id}/{detections|tracking}/frame?frame_number=...`
+  (the same frame, undrawn) and `.../{detections|tracking}/boxes?frame_number=...`
+  (its saved boxes, with each track's effective team and linked player name)
+- `GET /api/matches/{match_id}/tracking/tracks/{track_id}` (the runs of
+  processed frames in which one track appears)
+
+**Interactive boxes** draws the saved boxes in the browser over the undrawn frame:
+hover a box for its details, or select a track (or enter its ID) to follow it,
+outlined in amber, with jumps to its first, previous, next and last appearance.
+**Step both viewers together** shows the same frame in the detection and tracking
+viewers when both results sample the same frames. Every frame and box request
+names the reviewed job version; a changed result answers 409.
 
 Previews seek one frame using the existing isolated decoder and draw saved CSV
 observations; they never rerun YOLO or ByteTrack. Omitting `frame_number` selects
@@ -1020,7 +1039,8 @@ are accepted. Current source/calibration/artifact guards reject stale results,
 and the browser binds requests to the displayed job version. Empty states show
 missing results without fabricated counts. Tracking averages include empty sampled
 frames; `first_frame`/`last_frame` describe the processed range. CSV lookup streams
-up to the selected frame with a timeout; no full annotated video is generated.
+up to the selected frame with a timeout. A whole annotated video is a separate
+export (see [Post-core additions](#post-core-additions--named-players-paths-review-and-annotated-video)).
 
 ## Team jersey classification — Phase 8
 
@@ -1703,6 +1723,46 @@ no ball at all. The event rules have **no ground truth** and were tested only on
 synthetic positions. Possession, passes, turnovers and shot candidates are
 indications, not validated statistics.
 
+## Post-core additions — named players, paths, review and annotated video
+
+Added 2026-12-08 after the core scope. All four read saved results only:
+nothing is detected, tracked or analysed again, and no saved result changes.
+
+- **Named players.** On **Team Assignments**, Admin, Coach and Analyst link a
+  track of the current tracking result to an active player of Team A's or
+  Team B's active squad (`PATCH /api/matches/{match_id}/tracks/{track_id}/player`
+  with `{"player_id": 21}`, or `null` to unlink). Links are entered by staff,
+  never inferred, and belong to one tracking result. Two tracks measured at the
+  same moment cannot be one player, so such a link is refused. The **Players**
+  tab totals each player over their linked tracks only, never filling
+  unobserved time, with an occupancy heatmap and movement path
+  (`GET /api/matches/{match_id}/linkable-players`, `.../linked-players`,
+  `.../linked-players/{player_id}/heatmap` and `.../linked-players/{player_id}/path`).
+  Names also appear on the Tracks tab, in the PDF report and in the Track
+  Analytics CSV (`player_id` and `player_name` appended).
+- **Movement paths.** The **Heatmap** tab's **Movement path** view draws a
+  track's measured movement on the pitch
+  (`GET /api/matches/{match_id}/player-analytics/{track_id}/path`): only the
+  valid intervals behind its distance, in time order, so gaps and rejected
+  observations stay empty.
+- **Interactive review.** Browser-drawn boxes, following a track and stepping
+  both viewers together; see [Detection and tracking review](#detection-and-tracking-review).
+- **Annotated video export.** **Generate annotated video** on the Analytics
+  Overview queues a `video_export` job
+  (`POST /api/matches/{match_id}/jobs/video-export`, optional `?ball_trail=true`).
+  The worker decodes every frame of the source video and draws the saved
+  tracking boxes on it: Team A sky blue, Team B amber, unknown or unassigned
+  slate, labelled `ID 7`, or `Name (7)` when linked. Between processed frames it
+  repeats the last processed boxes and never interpolates them. The optional
+  ball trail draws the current experimental ball track (filled where detected,
+  a ring where interpolated), and the legend labels it experimental. Output is
+  scaled down to `VIDEO_EXPORT_MAX_WIDTH` and encoded as H.264 by ffmpeg's
+  libx264, or as MPEG-4 Part 2 by OpenCV with a warning. `GET .../video-export`
+  says whether the latest export is current; `GET .../video-export/file` serves
+  it only while the tracking result, team labels, player links and ball track it
+  drew are unchanged (409 otherwise). Club Management can download but not
+  generate.
+
 ## Validation summary
 
 FOOTLYTICS was evaluated on broadcast and on wide fixed-camera footage. The
@@ -1847,8 +1907,9 @@ Never present a controlled stationary QA clip as real player movement evidence.
   seed players, with **20** correct (28/49 and 27 when the 8 seed players are
   counted); automatic mode is unchanged and remains conservative.
 - CPU processing is supported but is not real time. Occlusion and identity
-  switches remain; track IDs are match-specific and are not linked to named
-  Player accounts. Analytics describe observed, cleaned movement/visible geometry.
+  switches remain; track IDs are match-specific. Staff can link a track to a
+  squad player by hand, but no identity is ever inferred, and a link covers only
+  that track. Analytics describe observed, cleaned movement/visible geometry.
 - Phases 16 and 17 are **experimental** and outside the validated core. The
   pretrained ball detector misses most balls in wide panoramas (held-out track
   recall 0.204), which is the footage that has pitch coordinates. An airborne ball
@@ -1860,12 +1921,14 @@ Never present a controlled stationary QA clip as real player movement evidence.
   while codec/container metadata remains unavailable with a warning.
 - Health is a liveness check. A production deployment still needs its own HTTPS,
   backup and service supervision configuration.
-- The API exposes per-track heatmaps and per-team snapshot series, not per-player
-  trajectory rows, so the UI draws team centroid paths rather than individual
-  player trajectories. Review previews are backend-annotated JPEGs: there is no
-  client-side box overlay or track filtering, and the detection and tracking
-  viewers step independently. The match list shows no per-match processing state
-  (the list API has none and per-row requests were deliberately avoided).
+- Movement paths show measured intervals, not raw trajectory rows: a track's
+  unmeasured stretches are blank, never joined up. The match list shows no
+  per-match processing state (the list API has none and per-row requests were
+  deliberately avoided).
+- The annotated video export decodes and re-encodes every frame, so a long match
+  takes a while and makes a large file, which the browser buffers before saving
+  (lower `VIDEO_EXPORT_MAX_WIDTH` to shrink it). Names are drawn in ASCII, with
+  accents dropped. With a frame stride above 1, held boxes lag fast movement.
 - Automated accessibility checks are custom Playwright audits (accessible names,
   labels, alt text, duplicate IDs, headings, focus); no axe-core colour-contrast
   audit is part of the repository tooling.

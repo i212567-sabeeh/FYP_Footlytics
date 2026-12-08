@@ -14,6 +14,7 @@ from app.models.user import User
 from app.services import player_analytics_service as players
 from app.services import team_analytics_service as tactics
 from app.services.domain_common import DomainError
+from app.services.linked_player_service import current_links
 from app.services.match_service import get_match
 from app.services.result_inputs import current_result
 from app.services.team_assignment_service import assignment_query, tracking_version
@@ -31,6 +32,18 @@ class ReportInputs:
     # Track ID to "manual", "user_seeded" or "automatic"; presentation only. The
     # snapshot keeps effective labels, so provenance alone never stales a report.
     label_sources: dict[int, str] | None = None
+    # Staff links: player ID to linked Track IDs, and the linked players.
+    links: dict[int, list[int]] | None = None
+    people: dict | None = None
+
+    @property
+    def player_names(self) -> dict[int, str]:
+        """Track ID to the linked player's name."""
+        return {
+            track_id: self.people[player_id].player_name
+            for player_id, track_ids in (self.links or {}).items()
+            for track_id in track_ids
+        }
 
 
 def reader_match(session: Session, user: User, match_id: int):
@@ -135,6 +148,9 @@ def capture_inputs(
         "tactics",
         unavailable,
     )
+    links, people = (
+        current_links(session, match, settings) if assignment_data else ({}, {})
+    )
     snapshot = {
         "format": "match_report_v1",
         "metadata": metadata,
@@ -145,6 +161,14 @@ def capture_inputs(
         "unavailable": unavailable,
         "heatmap_limit": settings.report_heatmap_limit,
     }
+    if links:
+        # Present only with links, so reports made before any link stay current.
+        snapshot["player_links"] = tracking_version(
+            {
+                str(player_id): [people[player_id].player_name, track_ids]
+                for player_id, track_ids in links.items()
+            }
+        )
     return ReportInputs(
         snapshot,
         metadata,
@@ -154,4 +178,6 @@ def capture_inputs(
         tactical,
         unavailable,
         assignment_data[2] if assignment_data else None,
+        links or None,
+        people or None,
     )

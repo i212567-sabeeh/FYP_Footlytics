@@ -45,8 +45,8 @@ queue name, JSON serializer, database and storage. CPU support is mandatory;
 
 SQLite stores domain metadata, calibration, current video identity, small result
 summaries and internal relative paths. Videos, frame-derived artifacts, detection
-and track CSVs, coordinate/trajectory/analytics bundles and PDFs live under
-`storage/`. The storage tree is not a public static mount. Authenticated endpoints
+and track CSVs, coordinate/trajectory/analytics bundles, PDFs and annotated MP4s
+(`storage/exports/`) live under `storage/`. The storage tree is not a public static mount. Authenticated endpoints
 recheck access and freshness; public DTOs omit filesystem locations. The API and
 worker share one SQLite file: each connection waits up to 30 seconds for a
 competing lock, and a request that still finds the database locked gets 503 with
@@ -80,6 +80,8 @@ protected readers check current versions and artifact integrity again.
 | Effective team assignment changed | Team tactics and reports depending on it become stale; physical player analytics stay current. |
 | Automatic label changes while masked by a manual override | No effective-team change, so no unnecessary tactical invalidation. |
 | Report dependencies or relevant match metadata changed | A previously published PDF is historical; regenerate for current results. |
+| Player link added, changed or removed | Reports and annotated videos that showed names become stale; analytics, tactics and paths stay current. |
+| Tracking result, effective team, player link or (with a ball trail) ball track changed | The annotated video is historical and its file is refused (409); regenerate it. |
 
 Unknown is an explicit team label. Manual overrides determine the effective label;
 clearing one restores the classifier result (automatic or user-seeded). Exact effective assignment fingerprints

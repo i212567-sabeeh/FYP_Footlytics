@@ -560,7 +560,7 @@ def test_populated_0011_upgrade_preserves_every_table_and_manual_overrides(
             )
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0017_ball_and_events"
+            == "0019_video_export"
         )
         assert not connection.execute(text("PRAGMA foreign_key_check")).all()
         command.check(config)
@@ -645,6 +645,46 @@ def test_player_csv_nulls_stay_blank_and_missing_assignments_are_unavailable(
     ):
         assert row[name] == ""
     assert not {"nan", "inf", "None"} & set(row.values())
+
+
+def test_linked_players_are_named_in_the_report_and_track_export(
+    client, saved, engine, settings, coach_headers, domain
+):
+    match_id, _ = saved
+    generate(client, match_id, coach_headers, engine)
+    assert get(client, match_id, coach_headers).json()["current"]
+    assignments = get(client, match_id, coach_headers, "team-assignments").json()
+    track_id = assignments["items"][0]["track_id"]
+    player = domain["players"][0]
+
+    def link(player_id):
+        response = client.patch(
+            f"/api/matches/{match_id}/tracks/{track_id}/player",
+            json={"player_id": player_id},
+            headers=coach_headers,
+        )
+        assert response.status_code == 200, response.text
+
+    link(player["id"])
+    status = get(client, match_id, coach_headers).json()
+    assert status["stale"] and not status["current"]
+    job = generate(client, match_id, coach_headers, engine)
+    sections = job.report_summary["sections"]
+    assert sections.index("Linked players") == sections.index("Track analytics") + 1
+    pages = PdfReader(settings.storage_dir / job.artifact_relative_path).pages
+    text = " ".join(" ".join(page.extract_text() for page in pages).split())
+    assert f"Track {track_id} · Test North" in text
+    assert "#9 Test North" in text and "Staff linked these CV tracks" in text
+    exported = get(client, match_id, coach_headers, "exports/player-analytics.csv")
+    named = {
+        row["track_id"]: (row["player_id"], row["player_name"])
+        for row in csv.DictReader(io.StringIO(exported.text))
+    }
+    assert named.pop(str(track_id)) == (str(player["id"]), "Test North")
+    assert set(named.values()) == {("", "")}
+    link(None)
+    status = get(client, match_id, coach_headers).json()
+    assert status["stale"] and not status["current"]
 
 
 def test_report_states_where_team_labels_came_from(

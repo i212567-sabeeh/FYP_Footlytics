@@ -110,6 +110,15 @@ class JobQueue(Protocol):
         video_seconds: float | None = None,
     ) -> None: ...
 
+    def enqueue_video_export(
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
+    ) -> None: ...
+
     def discard(self, rq_job_id: str) -> None: ...
 
 
@@ -308,6 +317,23 @@ class RQJobQueue:
     ) -> None:
         self._enqueue(
             "app.workers.match_events.infer_match_events",
+            job_id,
+            attempt,
+            rq_job_id,
+            cv_job_timeout(self.settings, video_seconds),
+        )
+
+    def enqueue_video_export(
+        self,
+        job_id: int,
+        attempt: int,
+        rq_job_id: str,
+        *,
+        video_seconds: float | None = None,
+    ) -> None:
+        # Decodes and encodes every frame, so it shares the CV time policy.
+        self._enqueue(
+            "app.workers.video_export.export_video",
             job_id,
             attempt,
             rq_job_id,

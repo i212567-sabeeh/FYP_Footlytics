@@ -16,12 +16,78 @@ export interface TeamAssignment {
   updated_by_user_id: number | null
   created_at: string
   updated_at: string
+  /** The squad player staff linked to this track, if any. */
+  player_id?: number | null
+  player_name?: string | null
 }
 
 export interface ObservationCoverage {
   video_duration_seconds: number | null
   observed_coverage_percent: number | null
   coverage_warning: string | null
+}
+
+/** An active player in Team A's or Team B's active squad for the match. */
+export interface LinkablePlayer {
+  player_id: number
+  player_name: string
+  teams: TrackTeam[]
+  shirt_number: number | null
+}
+
+/** Totals over the tracks staff linked to one player; never full-match statistics. */
+export interface LinkedPlayer extends LinkablePlayer, ObservationCoverage {
+  track_ids: number[]
+  analyzed_track_ids: number[]
+  active_duration_seconds: number
+  total_distance_metres: number
+  average_speed_kmh: number | null
+  max_speed_kmh: number | null
+  peak_speed_kmh: number | null
+  sprint_count: number
+  sprint_distance_metres: number
+  sprint_eligible_tracks: number
+  first_timestamp: number | null
+  last_timestamp: number | null
+  simultaneous_track_pairs: [number, number][]
+}
+
+export interface LinkedPlayers {
+  match_id: number
+  video_id: number
+  job_id: number
+  trajectory_job_id: number
+  video_duration_seconds: number | null
+  items: LinkedPlayer[]
+}
+
+interface LinkedPlayerResult extends ObservationCoverage {
+  match_id: number
+  video_id: number
+  job_id: number
+  trajectory_job_id: number
+  player_id: number
+  player_name: string
+  track_ids: number[]
+  pitch_length_metres: number
+  pitch_width_metres: number
+}
+
+export interface PlayerHeatmap extends LinkedPlayerResult {
+  bins_x: number
+  bins_y: number
+  method: 'interval_start_time_weighted'
+  total_occupancy_seconds: number
+  cells: Omit<HeatmapCell, 'track_id'>[]
+}
+
+export interface PlayerPath extends LinkedPlayerResult {
+  sprint_speed_threshold_mps: number
+  measured_interval_count: number
+  total_distance_metres: number
+  active_duration_seconds: number
+  method: 'measured_intervals_v1'
+  intervals: PathInterval[]
 }
 
 export interface PlayerAnalytics extends ObservationCoverage {
@@ -109,6 +175,40 @@ export interface TrackHeatmap extends ObservationCoverage {
   method: 'interval_start_time_weighted'
   total_occupancy_seconds: number
   cells: HeatmapCell[]
+}
+
+/** One measured movement window (or connected windows merged for display). */
+export interface PathInterval {
+  track_id: number
+  segment_id: number
+  start_frame: number
+  end_frame: number
+  start_timestamp: number
+  end_timestamp: number
+  start_x: number
+  start_y: number
+  end_x: number
+  end_y: number
+  distance_metres: number
+  speed_kmh: number
+  above_sprint_threshold: boolean
+  merged_intervals: number
+}
+
+export interface TrackPath extends ObservationCoverage {
+  match_id: number
+  video_id: number
+  job_id: number
+  trajectory_job_id: number
+  track_id: number
+  pitch_length_metres: number
+  pitch_width_metres: number
+  sprint_speed_threshold_mps: number
+  measured_interval_count: number
+  total_distance_metres: number
+  active_duration_seconds: number
+  method: 'measured_intervals_v1'
+  intervals: PathInterval[]
 }
 
 export interface TeamTacticalSummary {

@@ -9,7 +9,7 @@ import { ErrorMessage, QueryState } from '../football/ui'
 import { mediaKey } from '../media/api'
 import { JobHealthNotice } from '../media/JobHealthNotice'
 import { isActiveJob, type ProcessingJob } from '../media/types'
-import { FramePreview } from './FramePreview'
+import { FramePreview, type FrameSync } from './FramePreview'
 import type { ReviewKind, ReviewSummary } from './types'
 
 interface Props {
@@ -21,6 +21,9 @@ interface Props {
   canManage: boolean
   canRun: boolean
   prerequisite: string | null
+  /** Present while this viewer steps together with the other one. */
+  sync?: FrameSync
+  onShown?: (frame: number) => void
 }
 
 // What the backend draws on each saved JPEG (app/cv/preview.py) and its limits.
@@ -31,6 +34,7 @@ const COPY = {
       'Each green box is a saved person detection, labelled with the detector confidence (for example “person 87%”).',
       'Confidence is the model’s score for “person”, not the chance that the box is a player. Referees, coaches and spectators can be detected; distant or overlapped players can be missed.',
       'Low-confidence candidates kept only for tracking are not drawn as detections.',
+      'Interactive boxes draws the same saved boxes in your browser; hover a box for its confidence.',
     ],
   },
   tracking: {
@@ -39,6 +43,7 @@ const COPY = {
       'Each green box is a saved track observation, labelled with its temporary track ID (for example “ID 7”).',
       'Track IDs belong to this match and result only. They are not player identities and can change when players cross, leave the frame or are hidden.',
       'All boxes share one colour; colour never indicates a team.',
+      'Interactive boxes draws the same saved boxes in your browser: hover a box for its details, or select a track to follow it (outlined in amber). Names are staff links from Team Assignments.',
     ],
   },
 } as const
@@ -49,7 +54,7 @@ function Stat({ label, value }: { label: string; value: ReactNode }) {
   </div>
 }
 
-export function ReviewPanel({ matchId, videoId, kind, query, latest, canManage, canRun, prerequisite }: Props) {
+export function ReviewPanel({ matchId, videoId, kind, query, latest, canManage, canRun, prerequisite, sync, onShown }: Props) {
   const client = useQueryClient()
   const copy = COPY[kind]
   const action = useMutation({
@@ -109,7 +114,7 @@ export function ReviewPanel({ matchId, videoId, kind, query, latest, canManage, 
     </div>}
     {summary && <>
       {/* The saved frame comes first; result totals follow it. */}
-      <FramePreview key={`${summary.video_id}:${summary.job_id}:${summary.job_updated_at}`} matchId={matchId} kind={kind} summary={summary} />
+      <FramePreview key={`${summary.video_id}:${summary.job_id}:${summary.job_updated_at}`} matchId={matchId} kind={kind} summary={summary} sync={sync} onShown={onShown} />
       <dl className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
         <Stat label="Processed frames" value={summary.processed_frames} />
         {'total_detections' in summary ? <>

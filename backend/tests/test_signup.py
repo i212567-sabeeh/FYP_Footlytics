@@ -416,7 +416,7 @@ def test_signup_migration_preserves_existing_account(engine, admin, session):
         command.upgrade(config, "head")
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0017_ball_and_events"
+            == "0019_video_export"
         )
         assert (
             connection.scalar(

@@ -3,8 +3,8 @@ import { ApiError, apiRequest, isQueueOutage } from '../../api/client'
 import { listRecords } from '../football/api'
 import { jobsKey, mediaKey } from '../media/api'
 import type { JobType, ProcessingJob } from '../media/types'
-import type { BallResult, EventsResult, MatchEvent, MatchEventType, PlayerAnalytics, TeamAnalytics, TeamAssignment, TeamSnapshot,
-  TrackCoverageSummary, TrackHeatmap, TrajectoryResult } from './types'
+import type { BallResult, EventsResult, LinkablePlayer, LinkedPlayers, MatchEvent, MatchEventType, PlayerAnalytics, PlayerHeatmap, PlayerPath,
+  TeamAnalytics, TeamAssignment, TeamSnapshot, TrackCoverageSummary, TrackHeatmap, TrackPath, TrajectoryResult } from './types'
 
 export const analyticsKey = (matchId: number) => [...mediaKey(matchId), 'analytics'] as const
 export const playerKey = (matchId: number) => [...analyticsKey(matchId), 'players'] as const
@@ -13,6 +13,8 @@ export const assignmentsKey = (matchId: number) => [...analyticsKey(matchId), 'a
 export const trajectoryKey = (matchId: number) => [...analyticsKey(matchId), 'trajectories'] as const
 export const ballKey = (matchId: number) => [...analyticsKey(matchId), 'ball'] as const
 export const eventsKey = (matchId: number) => [...analyticsKey(matchId), 'events'] as const
+// Linked-player totals depend on the track analytics and on staff links.
+export const linkedKey = (matchId: number) => [...analyticsKey(matchId), 'linked'] as const
 export const EVENT_PAGE = 25
 export const SERIES_LIMIT = 100
 
@@ -51,6 +53,26 @@ export function usePlayerDetail(matchId: number, version: string, trackId: numbe
 export function useHeatmap(matchId: number, version: string, trackId: number | null) {
   return useQuery({ queryKey: [...playerKey(matchId), version, 'heatmap', trackId], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, enabled: trackId !== null,
     queryFn: ({ signal }) => apiRequest<TrackHeatmap>(`matches/${matchId}/player-analytics/${trackId}/heatmap`, { signal }) })
+}
+export function useTrackPath(matchId: number, version: string, trackId: number | null) {
+  return useQuery({ queryKey: [...playerKey(matchId), version, 'path', trackId], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, enabled: trackId !== null,
+    queryFn: ({ signal }) => apiRequest<TrackPath>(`matches/${matchId}/player-analytics/${trackId}/path`, { signal }) })
+}
+export function useLinkablePlayers(matchId: number, enabled: boolean) {
+  return useQuery({ queryKey: [...linkedKey(matchId), 'linkable'], enabled, refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => apiRequest<LinkablePlayer[]>(`matches/${matchId}/linkable-players`, { signal }) })
+}
+export function useLinkedPlayers(matchId: number, version: string) {
+  return useQuery({ queryKey: [...linkedKey(matchId), version, 'list'], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => apiRequest<LinkedPlayers>(`matches/${matchId}/linked-players`, { signal }) })
+}
+export function usePlayerHeatmap(matchId: number, version: string, playerId: number | null) {
+  return useQuery({ queryKey: [...linkedKey(matchId), version, 'heatmap', playerId], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, enabled: playerId !== null,
+    queryFn: ({ signal }) => apiRequest<PlayerHeatmap>(`matches/${matchId}/linked-players/${playerId}/heatmap`, { signal }) })
+}
+export function usePlayerPath(matchId: number, version: string, playerId: number | null) {
+  return useQuery({ queryKey: [...linkedKey(matchId), version, 'path', playerId], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, enabled: playerId !== null,
+    queryFn: ({ signal }) => apiRequest<PlayerPath>(`matches/${matchId}/linked-players/${playerId}/path`, { signal }) })
 }
 export function useTeamAnalytics(matchId: number, version: string) {
   return useQuery({ queryKey: [...tacticsKey(matchId), version, 'summary'], gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,

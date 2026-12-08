@@ -1,5 +1,6 @@
+import { useCallback, useState } from 'react'
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import { ArrowLeft, Crosshair, Lock, RefreshCw, Route, ScanSearch, Video, VideoOff } from 'lucide-react'
+import { ArrowLeft, Crosshair, Link2, Lock, RefreshCw, Route, ScanSearch, Video, VideoOff } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { jobVersion } from '../features/analytics/api'
 import { Note } from '../features/analytics/ResultState'
@@ -11,7 +12,9 @@ import { QueryState } from '../features/football/ui'
 import { mediaKey, UPLOAD_PENDING, useMatchJobs, useMatchVideo, useVideoUploading } from '../features/media/api'
 import { isActiveJob, type MatchVideo } from '../features/media/types'
 import { useReviewSummary } from '../features/review/api'
+import type { FrameSync } from '../features/review/FramePreview'
 import { ReviewPanel } from '../features/review/ReviewPanel'
+import type { ReviewKind, ReviewSummary } from '../features/review/types'
 
 type CalibrationState = 'checking' | 'current' | 'outdated' | 'missing' | 'error'
 const CALIBRATION: Record<CalibrationState, [string, string]> = {
@@ -24,6 +27,19 @@ const CALIBRATION: Record<CalibrationState, [string, string]> = {
 // The jobs that publish the reviewed results; other stages never change them.
 const REVIEW_JOBS = ['player_detection', 'player_tracking'] as const
 const seconds = (value: number) => value < 60 ? `${value.toFixed(1)} s` : `${Math.floor(value / 60)}:${String(Math.round(value % 60)).padStart(2, '0')}`
+// Tracking keeps the sampling of its detection result, so current results normally match.
+const sameFrames = (a: ReviewSummary, b: ReviewSummary) => a.video_id === b.video_id
+  && a.first_frame === b.first_frame && a.last_frame === b.last_frame && a.frame_stride === b.frame_stride
+
+/** Lets both viewers show the same processed frame; off by default. */
+function LinkViewers({ linked, compatible, onToggle }: { linked: boolean; compatible: boolean; onToggle: () => void }) {
+  return <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-4 py-3 text-sm">
+    <button type="button" className="button-secondary" aria-pressed={linked} disabled={!compatible} onClick={onToggle}>
+      <Link2 aria-hidden="true" className="size-4" />Step both viewers together</button>
+    <p className="min-w-0 flex-1 text-slate-400">{!compatible ? 'These results sample different frames, so their viewers cannot step together.'
+      : linked ? 'Choosing a frame in either viewer shows the same frame in the other.' : 'Compare detection and tracking on the same frame as you step through the match.'}</p>
+  </div>
+}
 
 function ReviewHeader({ match, video, calibration, onRefresh }: {
   match: FootballMatch; video: UseQueryResult<MatchVideo | null>; calibration: CalibrationState | null; onRefresh: () => void
@@ -84,6 +100,25 @@ function ReviewContent({ match }: { match: FootballMatch }) {
   // Loaded data stays usable through a failed background refresh, which is reported above.
   const loaded = jobs.data !== undefined && (video.data !== undefined || !video.error)
   const prerequisite = uploading ? UPLOAD_PENDING : !video.data ? 'Upload a match video first.' : !calibrated ? 'Save a current pitch calibration before starting processing.' : active ? 'A processing job is queued or running.' : null
+  // Linked viewers share one chosen frame; each choice gets a new version so a
+  // viewer can tell it from a re-render. The last shown frames seed a new link.
+  const [linked, setLinked] = useState(false)
+  const [shared, setShared] = useState<{ frame: number | null; version: number }>({ frame: null, version: 0 })
+  const [lastShown, setLastShown] = useState<Partial<Record<ReviewKind, number>>>({})
+  const detectionShown = useCallback((frame: number) => setLastShown((last) => last.detections === frame ? last : { ...last, detections: frame }), [])
+  const trackingShown = useCallback((frame: number) => setLastShown((last) => last.tracking === frame ? last : { ...last, tracking: frame }), [])
+  const both = detection.data && tracking.data && !detection.error && !tracking.error && detection.data.video_id === video.data?.id
+    ? { detection: detection.data, tracking: tracking.data } : null
+  const compatible = !!both && sameFrames(both.detection, both.tracking)
+  const sync: FrameSync | undefined = linked && compatible
+    ? { ...shared, onFrame: (frame) => setShared((current) => ({ frame, version: current.version + 1 })) } : undefined
+  function toggleLink() {
+    if (!linked) {
+      const frame = lastShown.tracking ?? lastShown.detections ?? null
+      setShared((current) => ({ frame, version: current.version + 1 }))
+    }
+    setLinked(!linked)
+  }
 
   return <>
     <ReviewHeader match={match} video={video} calibration={calibrationState} onRefresh={() => void client.invalidateQueries({ queryKey: mediaKey(match.id) })} />
@@ -91,14 +126,16 @@ function ReviewContent({ match }: { match: FootballMatch }) {
     <QueryState query={jobs} />
     {video.data && <QueryState query={calibration} />}
     {!canManage && <Note icon={Lock}>Read-only review.</Note>}
+    {loaded && both && <LinkViewers linked={!!sync} compatible={compatible} onToggle={toggleLink} />}
     {loaded && <div className="mt-6 grid min-w-0 gap-6 2xl:grid-cols-2">
       <ReviewPanel matchId={match.id} videoId={video.data?.id} kind="detections" query={detection}
         latest={jobs.data?.items.find((job) => job.video_id === video.data?.id && job.job_type === 'player_detection')}
-        canManage={canManage} canRun={ready} prerequisite={prerequisite} />
+        canManage={canManage} canRun={ready} prerequisite={prerequisite} sync={sync} onShown={detectionShown} />
       <ReviewPanel matchId={match.id} videoId={video.data?.id} kind="tracking" query={tracking}
         latest={jobs.data?.items.find((job) => job.video_id === video.data?.id && job.job_type === 'player_tracking')}
         canManage={canManage} canRun={ready && detection.isSuccess && !detection.error}
-        prerequisite={prerequisite ?? (!detection.isSuccess || detection.error ? 'Current detection results are required before tracking.' : null)} />
+        prerequisite={prerequisite ?? (!detection.isSuccess || detection.error ? 'Current detection results are required before tracking.' : null)}
+        sync={sync} onShown={trackingShown} />
     </div>}
   </>
 }
