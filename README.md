@@ -1708,7 +1708,7 @@ API and evaluation: [docs/BALL_AND_EVENTS.md](docs/BALL_AND_EVENTS.md).
 - **Ball tracking** (`ball_tracking` job, needs the saved calibration): the
   pretrained COCO "sports ball" class of `YOLO_MODEL` at 1280 px on every second
   frame, with panoramas tiled. Candidates more than 2 m outside the pitch lines
-  are dropped first, so a spare ball beside the pitch cannot hold the track. One
+  are dropped first, so a spare ball farther out cannot hold the track. One
   global pass then picks a consistent ball path, and its ground point is mapped
   through the homography as if the ball were on the ground.
 - **Match events** (`match_events` job, needs the current ball track, cleaned
@@ -1721,10 +1721,11 @@ On held-out clips the ball tracker had track recall/precision **0.677/0.692**
 on SoccerNet broadcast clips. On the SoccerTrack 2022 panorama it had only
 **0.204/0.836**, where the ball is a few pixels wide. On two of nine clips it kept
 no ball at all. On a live five-minute panorama, a spare ball beside the pitch
-first held the whole track; such candidates are now dropped, but that run has
-not yet been repeated. The event rules have **no ground truth** and were tested
-only on synthetic positions. Possession, passes, turnovers and shot candidates are
-indications, not validated statistics.
+first held the whole track. With such candidates dropped, the rerun followed the
+match ball in part of the clip, but a second stationary object just inside the
+2 m margin held 69 % of the track, and the job warned. The event rules have
+**no ground truth** and were tested only on synthetic positions. Possession,
+passes, turnovers and shot candidates are indications, not validated statistics.
 
 ## Post-core additions — named players, paths, review and annotated video
 
@@ -1930,8 +1931,10 @@ Never present a controlled stationary QA clip as real player movement evidence.
   deliberately avoided).
 - The annotated video export decodes and re-encodes every frame, so a long match
   takes a while and makes a large file, which the browser buffers before saving
-  (lower `VIDEO_EXPORT_MAX_WIDTH` to shrink it). Names are drawn in ASCII, with
-  accents dropped. With a frame stride above 1, held boxes lag fast movement.
+  (lower `VIDEO_EXPORT_MAX_WIDTH` to shrink it). Five minutes of a 4096 × 734
+  panorama took about 2.5 min and made a 16 MB file at the default 2560 px.
+  Names are drawn in ASCII, with accents dropped. With a frame stride above 1,
+  held boxes lag fast movement.
 - Automated accessibility checks are custom Playwright audits (accessible names,
   labels, alt text, duplicate IDs, headings, focus); no axe-core colour-contrast
   audit is part of the repository tooling.

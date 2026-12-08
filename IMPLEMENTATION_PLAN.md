@@ -573,8 +573,9 @@ added afterwards outside the validated core. Details:
     while coverage read 1.0, so the events found almost no possession.
     Coverage alone does not show a correct track. Candidates more than 2 m
     outside the pitch are now dropped before tracking (the spare ball lay
-    5.8 m out), but the five-minute rerun with this filter is still to be
-    done. See docs/BALL_AND_EVENTS.md.
+    5.8 m out). In the rerun, a second stationary object 1.3 m out, inside
+    the margin, held 69 % of the track; the job warned, and the events
+    attributed possession for 7 % of the time. See docs/BALL_AND_EVENTS.md.
 
 ## Phase 17 — Optional possession/pass/shot inference
 
