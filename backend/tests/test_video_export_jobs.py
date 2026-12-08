@@ -372,6 +372,13 @@ def test_output_keeps_the_aspect_ratio_within_the_width_limit():
     assert output_size(1000, 563, 640) == (640, 360)
 
 
+def test_default_width_keeps_panorama_players_readable(settings):
+    # At 1280 px, players in a 4096 x 734 panorama were only a few pixels high.
+    width = settings.video_export_max_width
+    assert output_size(4096, 734, width) == (2560, 458)
+    assert output_size(1920, 1080, width) == (1920, 1080)  # Broadcast: native.
+
+
 def test_rq_payload_is_ids_only(settings):
     queue = RQJobQueue(settings)
     queue.queue = Mock()

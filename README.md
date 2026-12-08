@@ -302,7 +302,7 @@ it currently has no effect and the individual settings below decide processing.
 | `SIGNUP_RATE_WINDOW_SECONDS` | `3600`; sliding window for sign-up requests |
 | `FFPROBE_PATH` | `ffprobe`; executable name or administrator-configured path |
 | `FFMPEG_PATH` | `ffmpeg`; the annotated video export encodes H.264 with its libx264, or falls back to OpenCV's MPEG-4 Part 2 with a warning |
-| `VIDEO_EXPORT_MAX_WIDTH` | `1280` (320–3840); wider annotated videos are scaled down to it, keeping the aspect ratio |
+| `VIDEO_EXPORT_MAX_WIDTH` | `2560` (320–3840); wider annotated videos are scaled down to it, keeping the aspect ratio. At 1280, players in a 4096 × 734 panorama were only a few pixels high |
 | `VIDEO_INSPECTION_TIMEOUT_SECONDS` | `30` per metadata/decode subprocess |
 | `REDIS_URL` | `redis://localhost:6379/0` |
 | `RQ_QUEUE_NAME` | `video-processing` |

@@ -51,7 +51,10 @@ class Settings(BaseSettings):
     # Annotated video export: H.264 needs ffmpeg with libx264; without it the
     # export falls back to OpenCV's MPEG-4 Part 2 encoder and warns.
     ffmpeg_path: str = "ffmpeg"
-    video_export_max_width: int = Field(default=1280, ge=320, le=3840)
+    # Wider sources are scaled down to this. At 1280 px the players in a
+    # 4096 x 734 panorama were a few pixels high; 2560 doubles them and leaves
+    # 1920 px broadcast video at its native size.
+    video_export_max_width: int = Field(default=2560, ge=320, le=3840)
     video_inspection_timeout_seconds: float = Field(default=30, gt=0, le=120)
     yolo_model: str = "yolo11n.pt"
     yolo_confidence: float = Field(default=0.25, gt=0, le=1, allow_inf_nan=False)
