@@ -22,9 +22,17 @@ makes the result stale.
    The pretrained COCO weights named by `YOLO_MODEL` include a "sports ball"
    class, which is run at `BALL_IMAGE_SIZE`. Frames wider than twice their height
    (panoramas) are cut into overlapping tiles as high as the frame, so the ball
-   keeps its native pixels (`BALL_TILING=auto`). Up to `BALL_MAX_CANDIDATES`
-   candidates at confidence ≥ `BALL_CONFIDENCE` are kept per frame.
-2. **Path.** One global pass keeps at most one candidate per frame
+   keeps its native pixels (`BALL_TILING=auto`). Candidates need confidence ≥
+   `BALL_CONFIDENCE`.
+2. **Pitch filter.** Each candidate's ground point (the bottom of its box) is
+   mapped through the calibration. Candidates more than
+   `BALL_PITCH_MARGIN_METRES` outside the touch or goal lines, or beyond the
+   calibration's horizon, are dropped. Only then are the `BALL_MAX_CANDIDATES`
+   most confident kept for the frame, so a spare ball beside the pitch neither
+   takes one of those places nor can be chosen. A ball out of play beyond the
+   margin is not tracked either. The summary records the margin and the number
+   of candidates dropped (`pitch_margin_metres`, `off_pitch_candidates`).
+3. **Path.** One global pass keeps at most one candidate per frame
    (`app/cv/ball_tracker.py`):
    - A chosen candidate earns its confidence.
    - Consecutive choices link when they are at most `BALL_MAX_GAP_SECONDS` apart
@@ -35,7 +43,7 @@ makes the result stale.
      dropped.
    - Frames between linked detections are interpolated linearly. Nothing is
      extrapolated.
-3. **Pitch position.** The bottom of the ball box is mapped through the
+4. **Pitch position.** The bottom of the ball box is mapped through the
    calibration homography. This assumes the ball is on the ground: a ball in the
    air is placed beyond its true position, and the error grows with its height.
    Each position is `inside`, `near_boundary` (within the boundary tolerance),
@@ -43,7 +51,9 @@ makes the result stale.
    horizon and has no meaningful pitch position.
 
 The job warns when the ball was located in fewer than `BALL_LOW_COVERAGE_WARNING`
-of the sampled frames.
+of the sampled frames. It also warns when fewer than `BALL_LOW_INSIDE_WARNING` of
+the located positions lie on the pitch or within the boundary tolerance, because
+full coverage alone does not show a correct track.
 
 ## Phase 16: measured accuracy
 
@@ -132,6 +142,21 @@ fixed, calibrated camera, which is usually such a wide view. Expect partial
 ball tracks, and so partial possession and events. A football-specific ball
 detector would be the next improvement; none was trained here.
 
+**A ball beside the pitch captured the track; off-pitch candidates are now
+dropped.** The global pass favours continuous, confident candidates, and the
+pitch boundary used to be applied only after tracking. On the live five-minute
+panorama (see "What was verified"), a spare ball lying 5.8 m beyond the near
+touchline was detected in every sampled frame and held the track for 99 % of
+it, while the job reported full coverage and no warning. The pitch filter
+(step 2) and the on-pitch warning were added for this. The 2 m margin keeps the
+goal mouth and the ~0.9 m touchline calibration error. A spare ball nearer the
+lines than that, or a stationary object on the pitch, can still be chosen, so
+coverage is not evidence of a correct track: compare `inside_frames` with
+`mapped_frames`. Stationary candidates are not rejected, because the match ball
+also stands still at set pieces. The evaluation above runs the detector with its
+own limit and scores image pixels without a calibration, so the filter does not
+change its numbers.
+
 Reproduce, from the repository root in the WSL environment:
 
 ```bash
@@ -217,13 +242,15 @@ All are read from the root `.env`. Restart the API and worker after a change.
 | `BALL_CONFIDENCE` | `0.1` | Lowest candidate confidence kept |
 | `BALL_FRAME_STRIDE` | `2` | Sample every Nth decoded frame |
 | `BALL_TILING` | `auto` | Tile frames wider than twice their height; `off` disables |
-| `BALL_MAX_CANDIDATES` | `5` | Candidates kept per frame |
+| `BALL_MAX_CANDIDATES` | `5` | Candidates kept per frame, after the pitch filter |
 | `BALL_MAX_SPEED_WIDTHS_PER_SECOND` | `1.0` | Fastest plausible ball, in frame widths per second |
 | `BALL_JITTER_PX` | `10` | Distance allowed regardless of time |
 | `BALL_MAX_GAP_SECONDS` | `1.0` | Longest gap linked and interpolated (chosen by sweep) |
 | `BALL_RESTART_PENALTY` | `2.0` | Cost of starting a new segment (chosen by sweep) |
 | `BALL_MIN_SEGMENT_DETECTIONS` | `3` | Shorter segments are dropped |
+| `BALL_PITCH_MARGIN_METRES` | `2.0` | Candidates further outside the lines (0–50) are dropped before tracking |
 | `BALL_LOW_COVERAGE_WARNING` | `0.5` | Warn below this located share |
+| `BALL_LOW_INSIDE_WARNING` | `0.5` | Warn below this share of located positions on the pitch |
 | `EVENT_CONTROL_RADIUS_METRES` | `2.0` | Control distance from a player's ground point |
 | `EVENT_CONTEST_MARGIN_METRES` | `0.5` | Both teams this close to equal distance: contested |
 | `EVENT_MIN_CONTROL_FRAMES` | `2` | Controlled frames needed for a spell |
@@ -284,6 +311,29 @@ refused while ball or event jobs exist.
   - A browser check rendered that real result on the Ball & Events tab at 1920,
     1440, 834 and 390 px: 32 checks, with no overflow, browser errors or failed
     requests.
-- **Not yet done:** a run on a real match with a visible ball and real movement.
-  That needs the full player pipeline on a calibrated panorama, and hours of
-  CPU time.
+- **Live run on real footage (2026-12-08):** the live API, Redis and the
+  long-running worker ran both jobs on the five-minute SoccerTrack v2 panorama
+  already processed on the live system (4096 × 734, 25 fps, 7,500 frames, core
+  jobs from October). Earlier checks had called the workers directly, so this
+  was their first run through a real queue.
+  - Ball tracking took 1 h 41 min (1.61 s per sampled frame, six tiles per
+    frame). It reported one segment over all 3,750 sampled frames, coverage
+    1.0 and no warning. But 3,711 positions (99.0 %) lay within 15 px of one
+    point: a spare ball on the turf about 6 m beyond the near touchline,
+    confirmed on the source frames. Only 37 positions were on the pitch or
+    within the 1 m tolerance, so the match ball was tracked in at most a few
+    dozen frames.
+  - Match events ran in 3 s. They correctly treated 3,713 frames as out of
+    play, found one 0.24 s spell and no passes, turnovers or shots, and warned
+    that possession was attributed for 0 % of the analysed time.
+  - The run shows that both jobs work end to end on real footage. It does not
+    measure their accuracy, and it exposed the spare-ball failure above.
+- **Pitch filter (2026-12-08, after the live run):** job tests show that a
+  confident spare ball beside the pitch neither takes the only candidate place of
+  a frame nor holds the track, and that a track mostly off the pitch completes
+  with the new warning. On match 5's real calibration, the filter drops all 3,711
+  spare-ball positions of the first live track and keeps all 39 others, the
+  farthest 1.45 m outside the lines. A five-minute rerun with the filter was
+  stopped at 11 % because the laptop was running on battery. It still has to be
+  repeated on mains power, so the filter's effect on that panorama's ball track
+  is not yet measured.

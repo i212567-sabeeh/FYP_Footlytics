@@ -145,10 +145,21 @@ class Settings(BaseSettings):
     ball_max_gap_seconds: float = Field(default=1.0, gt=0, le=5, allow_inf_nan=False)
     ball_restart_penalty: float = Field(default=2.0, ge=0, le=10, allow_inf_nan=False)
     ball_min_segment_detections: int = Field(default=3, ge=1, le=100)
+    # Candidates whose ground point lies more than this outside the touch or goal
+    # lines, or beyond the calibration's horizon, are dropped before the path is
+    # chosen. On a live panorama a spare ball 5.8 m beyond the touchline was
+    # detected in every frame and held the track; 2 m still keeps the goal mouth
+    # and the ~0.9 m touchline calibration error noted above.
+    ball_pitch_margin_metres: float = Field(
+        default=2.0, ge=0, le=50, allow_inf_nan=False
+    )
     # Warn when the tracked ball covers less than this share of sampled frames.
     ball_low_coverage_warning: float = Field(
         default=0.5, ge=0, le=1, allow_inf_nan=False
     )
+    # Warn when less than this share of the located positions lies on the pitch
+    # (inside the lines or within PITCH_BOUNDARY_TOLERANCE_METRES).
+    ball_low_inside_warning: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     # Phase 17 (experimental, unvalidated): possession, passes and shots from
     # the ball and player pitch positions. No event ground truth exists for this
     # footage, so these are documented heuristics, not tuned values.

@@ -153,7 +153,10 @@ weaker ([README validation summary](README.md#validation-summary)):
 - Ball tracking, possession, passes, turnovers and shot candidates are
   experimental. The pretrained detector misses most balls in wide panoramas (held-out
   track recall 0.204), and the event rules are unvalidated because no event ground
-  truth exists. No xG is computed ([details](docs/BALL_AND_EVENTS.md)).
+  truth exists. No xG is computed ([details](docs/BALL_AND_EVENTS.md)). Before
+  off-pitch candidates were dropped, a spare ball beside the pitch held the whole
+  ball track of the live five-minute panorama, so compare the tab's "On the pitch"
+  count with the mapped positions before presenting a track.
 - Visible-team geometry is descriptive and does not infer tactical quality.
 - Player names come only from staff links; a link names one track, and a player
   whose identity switched to another track is not followed there.

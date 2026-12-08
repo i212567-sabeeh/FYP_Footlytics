@@ -66,6 +66,8 @@ class BallSummary(ReadModel):
     frame_stride: Annotated[int, Field(ge=1)]
     frame_width: Annotated[int, Field(gt=0)]
     frame_height: Annotated[int, Field(gt=0)]
+    # Candidates the tracker could choose from: on the pitch (or within the margin)
+    # and within the per-frame limit.
     candidate_frames: Count  # Sampled frames with at least one candidate.
     total_candidates: Count
     detected_frames: Count
@@ -92,6 +94,11 @@ class BallSummary(ReadModel):
     pitch_length_metres: Positive
     pitch_width_metres: Positive
     boundary_tolerance_metres: Nonnegative
+    # Candidates further than the margin outside the lines (or beyond the
+    # horizon) are dropped before the per-frame limit, so they are not in
+    # total_candidates. None: a job from before this filter.
+    pitch_margin_metres: Nonnegative | None = None
+    off_pitch_candidates: Count | None = None
     ground_assumption: Literal["ball_on_ground"] = "ball_on_ground"
     validation: Literal["experimental"] = "experimental"
     artifact_format: Literal["csv_bundle"] = "csv_bundle"

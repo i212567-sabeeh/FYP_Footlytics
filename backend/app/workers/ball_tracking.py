@@ -1,8 +1,9 @@
 """Experimental ball tracking (Phase 16) on the existing durable job queue.
 
-Pretrained COCO "sports ball" candidates are sampled at BALL_FRAME_STRIDE,
-linked into one physically plausible path and mapped to pitch metres with the
-saved calibration. Core player analytics never depend on this job.
+Pretrained COCO "sports ball" candidates are sampled at BALL_FRAME_STRIDE.
+Those well outside the calibrated pitch are dropped; the rest are linked into
+one physically plausible path and mapped to pitch metres with the saved
+calibration. Core player analytics never depend on this job.
 """
 
 import logging
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.jobs import JobStatus, JobType
 from app.cv.ball_detector import YoloBallDetector, tile_windows
-from app.cv.ball_pipeline import map_ball, sample_ball_candidates
+from app.cv.ball_pipeline import PitchFilter, map_ball, sample_ball_candidates
 from app.cv.ball_tracker import BallTrackParameters, track_ball
 from app.cv.detector import DetectionError
 from app.database.base import utc_now
@@ -30,6 +31,7 @@ from app.workers.state import fail, transition
 
 logger = logging.getLogger(__name__)
 SAMPLING_SHARE = 90  # Progress percent reserved for decoding and detection.
+UNSAFE_MAPPING = "Ball positions could not be mapped safely. Check the calibration."
 
 
 class SupersededAttempt(Exception):
@@ -142,6 +144,11 @@ def _track(session: Session, job_id: int, attempt: int, settings: Settings) -> N
         raise DetectionError(
             "The stored source video is missing or changed. Upload it again."
         )
+    margin = settings.ball_pitch_margin_metres
+    try:  # Before the model loads, so a bad calibration fails at once.
+        on_pitch = PitchFilter(matrix, image_points, length, pitch_width, margin)
+    except ValueError as error:
+        raise DetectionError(UNSAFE_MAPPING) from error
     detector = YoloBallDetector(settings)
     _running(session, job_id, attempt, current_stage="detecting_ball")
     last_percent, last_update = -5, time.monotonic()
@@ -163,6 +170,8 @@ def _track(session: Session, job_id: int, attempt: int, settings: Settings) -> N
         stride=settings.ball_frame_stride,
         image_width=width,
         image_height=height,
+        pitch=on_pitch,
+        limit=settings.ball_max_candidates,
         progress=progress,
     )
     _running(
@@ -184,9 +193,7 @@ def _track(session: Session, job_id: int, attempt: int, settings: Settings) -> N
             settings.pitch_boundary_tolerance_metres,
         )
     except ValueError as error:
-        raise DetectionError(
-            "Ball positions could not be mapped safely. Check the calibration."
-        ) from error
+        raise DetectionError(UNSAFE_MAPPING) from error
     with BallArtifacts(settings, match_id, video_id, job_id, attempt) as artifact:
         counts = {"detected": 0, "interpolated": 0, "missing": 0}
         segments, mapped, inside = set(), 0, 0
@@ -247,6 +254,8 @@ def _track(session: Session, job_id: int, attempt: int, settings: Settings) -> N
             pitch_length_metres=length,
             pitch_width_metres=pitch_width,
             boundary_tolerance_metres=settings.pitch_boundary_tolerance_metres,
+            pitch_margin_metres=margin,
+            off_pitch_candidates=sampling.off_pitch_candidates,
         )
         relative_path = artifact.publish()
         stored = {
@@ -272,6 +281,11 @@ def _track(session: Session, job_id: int, attempt: int, settings: Settings) -> N
                 f"The ball was located in {summary.coverage:.0%} of sampled frames. "
                 "Small or distant balls are often missed; the result is partial."
                 if summary.coverage < settings.ball_low_coverage_warning
+                else None,
+                # Full coverage alone does not show a correct track.
+                f"Only {inside / mapped:.0%} of located ball positions are on the "
+                "pitch; the track may follow another object. Check it before use."
+                if mapped and inside < settings.ball_low_inside_warning * mapped
                 else None,
             )
             if text

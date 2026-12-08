@@ -64,9 +64,29 @@ class FixtureBallDetector(BaseBallDetector):
         return [] if point is None else [BallCandidate(*point, 0.9, BALL_SIZE)]
 
 
-def use_detector(monkeypatch, settings, points):
+class CandidateListDetector(BaseBallDetector):
+    """Every candidate of one sampled frame at once, in decode order."""
+
+    model_name = "synthetic-ball.pt"
+    device = "cpu"
+
+    def __init__(self, frames):
+        self.frames = list(frames)
+
+    def detect(self, frame):
+        assert frame.shape == (48, 64, 3)
+        return self.frames.pop(0)
+
+
+# Steady, confident and about 7 m beyond the near touchline: without the pitch
+# filter it outscores the moving match ball below and holds the whole track.
+SPARE_BALL = BallCandidate(32, 46, 0.95, BALL_SIZE)
+MATCH_BALL = [BallCandidate(x, 10, 0.8, BALL_SIZE) for x in (20, 22, 24, 26)]
+
+
+def use_detector(monkeypatch, settings, points=None, detector=None):
     settings.ball_frame_stride = 1
-    factory = Mock(return_value=FixtureBallDetector(points))
+    factory = Mock(return_value=detector or FixtureBallDetector(points))
     monkeypatch.setattr(worker, "YoloBallDetector", factory)
     monkeypatch.setattr(worker, "get_settings", lambda: settings)
     return factory
@@ -161,6 +181,93 @@ def test_low_coverage_completes_with_a_warning(
     assert "located in 0% of sampled frames" in saved["warning_message"]
     assert saved["ball_summary"]["missing_frames"] == 4
     assert saved["ball_summary"]["candidate_frames"] == 1
+
+
+def test_a_ball_beside_the_pitch_cannot_capture_the_track(
+    client, source_video, calibrated, coach_headers, queue, settings, monkeypatch
+):
+    frames = [[SPARE_BALL, ball] for ball in MATCH_BALL]
+    use_detector(monkeypatch, settings, detector=CandidateListDetector(frames))
+    # Off-pitch candidates go before the per-frame limit, or the more confident
+    # spare ball would take the only place.
+    settings.ball_max_candidates = 1
+    match_id = source_video[0].match_id
+    job = enqueue(client, match_id, coach_headers)
+    worker.track_match_ball(job["id"], 0)
+
+    saved = client.get(f"/api/jobs/{job['id']}", headers=coach_headers).json()
+    assert saved["status"] == "completed", saved
+    summary = saved["ball_summary"]
+    assert {
+        key: summary[key]
+        for key in (
+            "candidate_frames",
+            "total_candidates",
+            "off_pitch_candidates",
+            "pitch_margin_metres",
+            "detected_frames",
+            "inside_frames",
+        )
+    } == {
+        "candidate_frames": 4,  # Candidates the tracker could choose from.
+        "total_candidates": 4,
+        "off_pitch_candidates": 4,
+        "pitch_margin_metres": 2.0,
+        "detected_frames": 4,
+        "inside_frames": 4,
+    }
+    rows = get(client, match_id, coach_headers, "/positions").json()["items"]
+    assert [row["pixel_x"] for row in rows] == [20, 22, 24, 26]
+
+
+def test_a_track_mostly_off_the_pitch_completes_with_a_warning(
+    client, source_video, calibrated, coach_headers, queue, settings, monkeypatch
+):
+    settings.ball_pitch_margin_metres = 50  # Far enough to keep the spare ball.
+    detector = CandidateListDetector([[SPARE_BALL]] * 4)
+    use_detector(monkeypatch, settings, detector=detector)
+    job = enqueue(client, source_video[0].match_id, coach_headers)
+    worker.track_match_ball(job["id"], 0)
+
+    saved = client.get(f"/api/jobs/{job['id']}", headers=coach_headers).json()
+    summary = saved["ball_summary"]
+    assert (summary["coverage"], summary["mapped_frames"]) == (1, 4)
+    assert (summary["inside_frames"], summary["off_pitch_candidates"]) == (0, 0)
+    assert saved["status"] == "completed_with_warnings"
+    assert (
+        "Only 0% of located ball positions are on the pitch"
+        in (saved["warning_message"])
+    )
+
+
+def test_summaries_saved_before_the_pitch_filter_are_still_served(
+    client,
+    session,
+    source_video,
+    calibrated,
+    coach_headers,
+    queue,
+    settings,
+    monkeypatch,
+):
+    use_detector(monkeypatch, settings, [(20, 10), (22, 10), (24, 10), (26, 10)])
+    match_id = source_video[0].match_id
+    job = enqueue(client, match_id, coach_headers)
+    worker.track_match_ball(job["id"], 0)
+    session.expire_all()
+    row = session.get(ProcessingJob, job["id"])
+    older = dict(row.ball_summary)
+    del older["off_pitch_candidates"], older["pitch_margin_metres"]
+    row.ball_summary = older
+    session.commit()
+
+    response = get(client, match_id, coach_headers)
+    assert response.status_code == 200, response.text
+    summary = response.json()["summary"]
+    assert (summary["off_pitch_candidates"], summary["pitch_margin_metres"]) == (
+        None,
+        None,
+    )
 
 
 def test_calibration_changes_make_results_stale_and_queued_jobs_fail(

@@ -544,6 +544,10 @@ added afterwards outside the validated core. Details:
     pretrained COCO "sports ball" class of `YOLO_MODEL` at 1280 px on every
     second frame, with auto-tiling of panoramas.
   - A global path-selection tracker with short-gap interpolation.
+  - An off-pitch candidate filter (`BALL_PITCH_MARGIN_METRES`, 2 m), applied
+    before the per-frame candidate limit, and a warning when most located
+    positions lie off the pitch. Both were added on 2026-12-08 after the live
+    run described under Limits.
   - A ground-point homography mapping with an `unmapped` status beyond the
     horizon.
   - A versioned CSV bundle, read endpoints, and the experimental **Ball & Events**
@@ -561,8 +565,16 @@ added afterwards outside the validated core. Details:
   - Ball pitch-position error is not measured.
   - An airborne ball is mapped as if on the ground.
   - The CPU needs about 1.6 s per panorama frame.
-  - Both jobs ran end to end only on the 50-frame still-image QA match, where
-    no ball was found. They have not run on real moving footage.
+  - Both jobs first ran end to end on the 50-frame still-image QA match, where
+    no ball was found.
+  - On 2026-12-08 both ran through the live stack (API, Redis and worker) on a
+    real five-minute SoccerTrack v2 panorama. Both completed, but a spare ball
+    lying beside the pitch held the ball track for 99 % of the sampled frames
+    while coverage read 1.0, so the events found almost no possession.
+    Coverage alone does not show a correct track. Candidates more than 2 m
+    outside the pitch are now dropped before tracking (the spare ball lay
+    5.8 m out), but the five-minute rerun with this filter is still to be
+    done. See docs/BALL_AND_EVENTS.md.
 
 ## Phase 17 — Optional possession/pass/shot inference
 

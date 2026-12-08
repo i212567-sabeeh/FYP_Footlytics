@@ -95,6 +95,19 @@ def test_only_the_most_confident_candidates_are_kept(settings, model):
     assert [c.confidence for c in found] == pytest.approx([0.5, 0.4])
 
 
+def test_every_candidate_is_available_before_the_limit(settings, model):
+    # The ball job drops off-pitch candidates first, so none of them can take
+    # one of the BALL_MAX_CANDIDATES places.
+    settings.ball_max_candidates = 2
+    rows = [[100 * k, 10, 100 * k + 8, 18, 0.2 + 0.1 * k, 32] for k in range(4)]
+    model.predict.side_effect = lambda source, **_kwargs: [result(rows)]
+    ball = YoloBallDetector(settings)
+    image = np.zeros((200, 400, 3), np.uint8)
+    every = ball.detect_all(image)
+    assert [c.confidence for c in every] == pytest.approx([0.5, 0.4, 0.3, 0.2])
+    assert ball.detect(image) == every[:2]
+
+
 @pytest.mark.parametrize(
     "width,height,tiling,expected",
     [

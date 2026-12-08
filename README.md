@@ -1707,9 +1707,10 @@ API and evaluation: [docs/BALL_AND_EVENTS.md](docs/BALL_AND_EVENTS.md).
 
 - **Ball tracking** (`ball_tracking` job, needs the saved calibration): the
   pretrained COCO "sports ball" class of `YOLO_MODEL` at 1280 px on every second
-  frame, with panoramas tiled. One global pass then picks a consistent ball path,
-  and its ground point is mapped through the homography as if the ball were on
-  the ground.
+  frame, with panoramas tiled. Candidates more than 2 m outside the pitch lines
+  are dropped first, so a spare ball beside the pitch cannot hold the track. One
+  global pass then picks a consistent ball path, and its ground point is mapped
+  through the homography as if the ball were on the ground.
 - **Match events** (`match_events` job, needs the current ball track, cleaned
   trajectories and team assignments): the nearest player within 2 m controls the
   ball. Runs of control form possession spells. Consecutive spells become passes
@@ -1719,8 +1720,10 @@ API and evaluation: [docs/BALL_AND_EVENTS.md](docs/BALL_AND_EVENTS.md).
 On held-out clips the ball tracker had track recall/precision **0.677/0.692**
 on SoccerNet broadcast clips. On the SoccerTrack 2022 panorama it had only
 **0.204/0.836**, where the ball is a few pixels wide. On two of nine clips it kept
-no ball at all. The event rules have **no ground truth** and were tested only on
-synthetic positions. Possession, passes, turnovers and shot candidates are
+no ball at all. On a live five-minute panorama, a spare ball beside the pitch
+first held the whole track; such candidates are now dropped, but that run has
+not yet been repeated. The event rules have **no ground truth** and were tested
+only on synthetic positions. Possession, passes, turnovers and shot candidates are
 indications, not validated statistics.
 
 ## Post-core additions — named players, paths, review and annotated video

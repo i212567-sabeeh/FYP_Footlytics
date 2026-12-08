@@ -45,6 +45,15 @@ class BaseBallDetector(ABC):
     def detect(self, frame: Image) -> list[BallCandidate]:
         """Return ball candidates in the input frame's original pixel coordinates."""
 
+    def detect_all(self, frame: Image) -> list[BallCandidate]:
+        """Every candidate, most confident first, before any per-frame limit.
+
+        Callers that drop some candidates first (the ball job drops those off
+        the pitch) then apply the limit themselves. Without a limit of its own,
+        a detector returns what detect() does.
+        """
+        return self.detect(frame)
+
 
 class YoloBallDetector(BaseBallDetector):
     def __init__(self, settings: Settings):
@@ -77,6 +86,10 @@ class YoloBallDetector(BaseBallDetector):
             ) from error
 
     def detect(self, frame: Image) -> list[BallCandidate]:
+        """The BALL_MAX_CANDIDATES most confident candidates."""
+        return self.detect_all(frame)[: self.max_candidates]
+
+    def detect_all(self, frame: Image) -> list[BallCandidate]:
         if (
             frame.ndim != 3
             or frame.shape[2] != 3
@@ -106,7 +119,7 @@ class YoloBallDetector(BaseBallDetector):
                 "YOLO ball detection failed for a video frame. "
                 "Check worker logs and retry."
             ) from error
-        return strongest(found, self.max_candidates)
+        return strongest(found)
 
     def _candidates(self, window, result) -> list[BallCandidate]:
         x0, y0, x1, y1 = window
@@ -144,8 +157,14 @@ class YoloBallDetector(BaseBallDetector):
         return found
 
 
-def strongest(found: list[BallCandidate], limit: int) -> list[BallCandidate]:
-    """Most confident first, one candidate per ball seen by overlapping tiles."""
+def strongest(
+    found: list[BallCandidate], limit: int | None = None
+) -> list[BallCandidate]:
+    """Most confident first, one candidate per ball seen by overlapping tiles.
+
+    The first `limit` are the same with or without the limit, so a caller can
+    cut the full list later.
+    """
     kept: list[BallCandidate] = []
     for candidate in sorted(found, key=lambda item: -item.confidence):
         if len(kept) == limit:

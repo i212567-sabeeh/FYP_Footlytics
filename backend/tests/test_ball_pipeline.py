@@ -1,10 +1,12 @@
-"""Ball ground-point mapping: pitch statuses and the calibration horizon."""
+"""Ball ground-point mapping: pitch statuses, the calibration horizon and the
+off-pitch candidate filter. Its place before the per-frame limit is covered by
+test_ball_jobs.py."""
 
 import numpy as np
 import pytest
 
-from app.cv.ball_pipeline import ground_point, map_ball
-from app.cv.ball_tracker import BallObservation
+from app.cv.ball_pipeline import PitchFilter, ground_point, map_ball
+from app.cv.ball_tracker import BallCandidate, BallObservation
 from app.cv.homography import compute_homography, transform_point
 
 # A perspective view: the far touchline (y = 10 px) is shorter than the near one.
@@ -65,3 +67,29 @@ def test_only_missing_observations_map_to_nothing():
 def test_invalid_calibration_is_rejected():
     with pytest.raises(ValueError):
         map_ball([located(32, 25)], [[0, 0, 0]] * 3, IMAGE, 105, 68, 1.0)
+    with pytest.raises(ValueError):  # Before any frame is decoded.
+        PitchFilter([[0, 0, 0]] * 3, IMAGE, 105, 68, 2.0)
+
+
+def candidate(x, y, size=0.0):
+    return BallCandidate(x, y, 0.9, size)
+
+
+def test_candidates_beyond_the_margin_or_the_horizon_are_dropped():
+    inside = candidate(*image_of(52.5, 34))
+    within = candidate(*image_of(-1.5, 34))  # Outside the lines, within 2 m.
+    beyond = candidate(*image_of(-5, 34))  # A spare ball beside the pitch.
+    horizon = candidate(32, -1000)  # No pitch position at all.
+    pitch = PitchFilter(MATRIX, IMAGE, 105, 68, 2.0)
+    assert pitch.keep([inside, beyond, within, horizon]) == [inside, within]
+    assert pitch.keep([beyond]) == []
+    assert pitch.keep([]) == []
+
+
+def test_the_ground_point_decides_whether_a_candidate_stays():
+    # Centred 3 m beyond the far touchline; the bottom of its box is 1.5 m beyond.
+    centre_x, centre_y = image_of(52.5, -3)
+    _, bottom_y = image_of(52.5, -1.5)
+    tall = candidate(centre_x, centre_y, size=2 * (bottom_y - centre_y))
+    assert PitchFilter(MATRIX, IMAGE, 105, 68, 2.0).keep([tall]) == [tall]
+    assert PitchFilter(MATRIX, IMAGE, 105, 68, 1.0).keep([tall]) == []
