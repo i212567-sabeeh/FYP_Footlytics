@@ -13,6 +13,8 @@ rows, stored files and detector weights.
 
 Everything below runs in WSL Ubuntu on the GPU laptop, from the checkout folder,
 with the environment from step 3 activated.
+[GPU_BALL_RERUN_BRIEF.md](GPU_BALL_RERUN_BRIEF.md) puts the whole run into one
+brief, to hand to whoever runs it.
 
 ## Rules for this run
 
@@ -40,7 +42,9 @@ git log -1 --oneline
 Use a folder inside WSL, as above, not one under `/mnt/c`. Saved results
 identify their input files by size and modification time, and `unpack`
 restores each time to the nanosecond; a Windows drive is slower and may not
-keep it. If an older checkout from earlier GPU work exists, leave it as it is.
+keep it. If an older checkout from earlier GPU work exists, leave it as it is. A
+clone made before 8 December 2026 has a different history from GitHub's, so
+never run `git pull` in it.
 
 ## 2. System packages
 
