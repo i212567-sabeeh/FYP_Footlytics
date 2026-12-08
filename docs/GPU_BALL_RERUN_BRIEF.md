@@ -1,28 +1,29 @@
 # The GPU ball rerun as one brief
 
 This brief puts the whole of [GPU_BALL_RERUN.md](GPU_BALL_RERUN.md) into one
-task, to hand to whoever runs it on the GPU laptop. Copy the text in the box as
-it is; it works before the repository is cloned. Copy the bundle into WSL as
-`~/match5-bundle.tar` first (step 4 of the runbook says how); otherwise the
-brief asks where it is.
+task, from an empty laptop to the packed results, for whoever runs it on the
+GPU laptop. Copy the text in the box as it is. Before handing it over, put
+`match5-bundle.tar` in the laptop's Windows Downloads or Desktop folder,
+connect the charger and leave the lid open.
 
 ```text
-Work inside WSL on this Windows laptop, in the default WSL distribution (the one `wsl -l -v` marks with *). Keep command output short: use pip with -q and apt-get with -qq, and show only the last 20 lines of anything long.
+Run the FOOTLYTICS ball rerun for match 5 on this Windows laptop's NVIDIA GPU, from start to finish. Work only in the WSL distribution named Ubuntu, never in UbuntuRecovered. If you run on Windows, run each Linux command as wsl.exe -d Ubuntu -- bash -lc '<command>'. If you are already inside WSL, first check that echo $WSL_DISTRO_NAME prints Ubuntu, and stop if it does not. Be brief: say nothing between steps unless something fails, use pip with -q and apt-get with -qq, and show only the last 20 lines of any long output.
 
-1. Get the code. If ~/footlytics-ball-rerun does not exist, run:
+1. Code. If ~/footlytics-ball-rerun does not exist, run:
    git clone --branch feature/review-fixes https://github.com/i212567-sabeeh/FYP_Footlytics.git ~/footlytics-ball-rerun
-   If it exists, check that it is on feature/review-fixes with no local changes, then run `git pull --ff-only` there. Do not use or update any other FOOTLYTICS checkout on this laptop. Then read ~/footlytics-ball-rerun/docs/GPU_BALL_RERUN.md in full.
-2. The bundle must be at ~/match5-bundle.tar. If it is not there, ask me where match5-bundle.tar is and copy it there with cp. Do not search whole drives for it.
-3. Do steps 2 to 7 of the runbook in order. Show me the output of `check`; if every line reads ok or note, continue with `run`.
+   If it exists, check that it is on feature/review-fixes with no local changes, then run git pull --ff-only there. Do not touch any other FOOTLYTICS checkout. Then read ~/footlytics-ball-rerun/docs/GPU_BALL_RERUN.md in full. It is the runbook, and its "Rules for this run" apply throughout: change, commit or push nothing; no .env file; no alembic or database edits; no setting changes; no --allow-... options; ignore the other GPU documents in docs/.
+2. Bundle. If ~/match5-bundle.tar is missing, look for match5-bundle.tar only in my Windows Downloads and Desktop folders (/mnt/c/Users/*/Downloads and /mnt/c/Users/*/Desktop). If you find exactly one, copy it to ~/match5-bundle.tar; otherwise ask me where it is. Then sha256sum ~/match5-bundle.tar must print 701c1fdf620f37c5e32e1ce4cb91a0477ec33b4033242c4aec0473b929982b87; if it does not, stop and tell me.
+3. System packages (runbook step 2). Run root commands as wsl.exe -d Ubuntu -u root -- <command>, which needs no password. You may run these without asking: apt-get -qq update and apt-get -qq install -y ffmpeg; and, only if python3.14 is missing or python3.14 -c "import ensurepip" fails: apt-get -qq install -y software-properties-common, add-apt-repository -y ppa:deadsnakes/ppa, apt-get -qq update and apt-get -qq install -y python3.14 python3.14-venv. Ask me before any other root command.
+4. Python environment (runbook step 3), exactly as the runbook says. The CUDA check must print True; if it does not, follow the runbook's fallback.
+5. Unpack and check (runbook steps 4 and 5), from ~/footlytics-ball-rerun with the environment activated. Every check line must read ok or note. If one reads FAIL, fix only what the runbook describes and check again; if it says the laptop is on battery, ask me to plug in.
+6. Sleep. Note the current mains sleep and hibernate timeouts (powercfg.exe /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE and powercfg.exe /query SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE; the "Current AC Power Setting Index" is in seconds). Then set both to never: powercfg.exe /change standby-timeout-ac 0 and powercfg.exe /change hibernate-timeout-ac 0. If that fails, ask me to set sleep to Never by hand.
+7. Run (runbook step 6), detached so that nothing can cut it off:
+   cd ~/footlytics-ball-rerun && setsid nohup ~/.venvs/footlytics-ball-rerun/bin/python scripts/gpu/ball_rerun.py run > ~/ball-rerun.out 2>&1 < /dev/null &
+   It may take an hour or more. Wait 10 minutes at a time and look only at tail -n 3 ~/ball-rerun.out, until a line starting with "Results:" appears or pgrep -f "ball_rerun[.]py run" finds nothing. Never interrupt the run.
+8. Pack (runbook step 7), then copy the results tar to my Windows Downloads folder.
+9. Restore the two timeouts you noted in step 6, in minutes (powercfg.exe /change standby-timeout-ac <minutes> and powercfg.exe /change hibernate-timeout-ac <minutes>; 0 means never).
 
-Rules:
-- Obey the runbook's "Rules for this run": do not edit, commit or push anything; do not create a .env file; do not run alembic or edit the database; do not change any setting; do not use any --allow-… option; ignore the other GPU documents in docs/.
-- Ask me before every sudo command and before installing anything the runbook does not list.
-- If `check` prints a FAIL line, stop and tell me. Fix only what the runbook describes, then run `check` again.
-- Start `run` detached, so that nothing can cut it off:
-  cd ~/footlytics-ball-rerun && setsid nohup ~/.venvs/footlytics-ball-rerun/bin/python scripts/gpu/ball_rerun.py run > ~/ball-rerun.out 2>&1 < /dev/null &
-  Then wait 10 minutes at a time and look only at `tail -n 3 ~/ball-rerun.out`, until a line starting with "Results:" appears or `pgrep -f "ball_rerun[.]py run"` finds nothing. Never interrupt the run.
-- If a job fails or the run stops early, do not retry with other settings. Report the error, results.md and the last 50 lines of run.log, then wait for my instruction.
+If a job fails or the run stops early, do not retry with other settings. Restore the timeouts, report the error, results.md and the last 50 lines of run.log, then wait for me.
 
-When `run` has finished, run `pack`. Then show me results.md in full and the path of the results tar.
+At the end, show me results.md in full and the Windows path of the copied results tar. Do not delete anything.
 ```
