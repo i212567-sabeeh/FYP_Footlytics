@@ -11,8 +11,9 @@ through the normal API, workers and database, so no Redis, worker or frontend is
 needed. A bundle made on the development laptop carries match 5's database
 rows, stored files and detector weights.
 
-Everything below runs in WSL Ubuntu on the GPU laptop, from the checkout folder,
-with the environment from step 3 activated.
+Everything below runs in WSL Ubuntu on the GPU laptop (in the default
+distribution, which `wsl -l -v` marks with `*`, if there are several), from the
+checkout folder, with the environment from step 3 activated.
 [GPU_BALL_RERUN_BRIEF.md](GPU_BALL_RERUN_BRIEF.md) puts the whole run into one
 brief, to hand to whoever runs it.
 
