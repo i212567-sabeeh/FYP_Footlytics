@@ -181,10 +181,14 @@ is therefore not evidence of a correct track: compare `inside_frames` with
 than any set piece, so the stationary filter (step 3) was added next. The
 tracked positions on the second object moved by at most 0.73 px over the clip,
 and those on the spare ball by 0.22 px, so each object stays in one 4 px spot.
-The filter's effect on this clip is not measured yet: the ball job must run
-again, which took 1 h 20 min on the CPU ([GPU_BALL_RERUN.md](GPU_BALL_RERUN.md)
-runs it on a GPU laptop). An object that moves now and then, or rests for less
-than a minute, can still be chosen. The evaluation above runs the detector with
+A rerun on a GPU laptop ([GPU_BALL_RERUN.md](GPU_BALL_RERUN.md)) measured
+the filter on this clip (see "What was verified"). It dropped the second object
+and nothing else. 93 % of the located positions were then on the pitch, and no
+spot held more than 2.6 % of the track, but the ball was located in only 47 % of
+the sampled frames. In a visual check, about 24 of 30 detected positions were on
+the ball. Most of the others were people, chiefly a staff member carrying a
+white object along the touchline. An object that moves, like that one, or rests
+for less than a minute, can still be chosen. The evaluation above runs the detector with
 its own limit, scores image pixels without a calibration, and uses clips
 shorter than a minute, so neither filter changes its numbers.
 
@@ -405,5 +409,41 @@ refused while ball or event jobs exist.
   edge reported as one spot, the off switch and invalid settings. A job test
   shows that a confident object lying still on the pitch neither takes the
   only candidate place of a frame nor holds the track, and that summaries saved
-  before either filter still load. Its effect on match 5 is not measured: the
-  ball job has not been run again with it.
+  before either filter still load. Its effect on match 5 was measured on
+  2026-12-09 (next item).
+- **GPU rerun with the stationary filter (2026-12-09):** `scripts/gpu/ball_rerun.py`
+  ran the ball job twice, then match events and both exports, on a GPU laptop
+  (NVIDIA RTX 3050 Laptop, 4 GB, CUDA 13.0). It worked on a copy of the live
+  database and match 5's files, at commit 58cb43c with default settings. The
+  results were compared here and not merged into the live database, where job 33
+  stays the current ball result. Job numbers below are those of the copy. The
+  five jobs took 24.5 min, and the logs held no errors.
+  - With the filter off, as a control (job 37), ball tracking took 9.7 min on
+    the GPU against 80 min for job 33 on the CPU, and matched job 33 to within
+    two frames: 3,389 detected, 341 interpolated and 20 missing; 1,074 of 3,730
+    positions on the pitch; 69.1 % at the second object.
+  - With the filter on (job 38, 10.0 min), 3,574 candidates were dropped at one
+    spot only: the second object, present from 0.0 s to 299.9 s. The track had
+    1,118 detected, 636 interpolated and 1,996 missing frames (coverage 46.8 %).
+    1,632 of the 1,754 located positions (93.0 %) were on the pitch or within the
+    1 m tolerance, and no 15 px spot held more than 2.6 % of the track. Neither
+    object beside the pitch was on the track. The job warned that the ball was
+    located in 47 % of sampled frames.
+  - Crops of the source frames showed a small blue-and-white object, probably a
+    bottle, at the dropped spot. The busiest spot of the new track was a white
+    object held by a person standing at the touchline. Of 30 detected positions
+    evenly spaced in time, about 24 were on the ball in play; five were on
+    people (two staff at the touchline holding white objects, a goalkeeper, a
+    person in red and a player bending down), and one was unclear. Of 18
+    interpolated positions, only about six were on or at the ball; the others
+    lay on empty grass between detections or on people. This is a visual spot
+    check, not a measurement.
+  - Match events (job 39) attributed possession for 18.5 % of the analysed time
+    (7.2 % with job 33's track). They found 13 spells, one pass, two turnovers
+    and no shot candidates.
+  - Both exports completed at 2560 × 458: 3.5 min with the ball trail (drawn on
+    3,508 of 7,500 frames) and 3.3 min without it.
+  - The filter removed the object it was built for, and the detected positions
+    are now mostly the ball. But the ball is located in under half of the frames,
+    the filled-in positions often miss it, and a person carrying a white object
+    along the touchline can still be chosen.

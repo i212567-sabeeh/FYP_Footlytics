@@ -121,8 +121,14 @@ Screen and sleep > When plugged in, put my device to sleep after** to
 **Never** for the run, and leave the lid open. The script also asks Windows to
 stay awake while it runs.
 
+Run it in a terminal that stays open until it ends, and keep an Ubuntu window
+open as well. Windows stops a WSL distribution once no session uses it, and that
+ends a run started in the background by a short `wsl.exe` command: on the GPU
+laptop such a run died within seconds and left an empty log. `-u` writes each
+line as it comes, and `tee` keeps a copy to look at:
+
 ```bash
-python scripts/gpu/ball_rerun.py run
+python -u scripts/gpu/ball_rerun.py run 2>&1 | tee ~/ball-rerun.out
 ```
 
 The steps run one at a time, because a match allows one active job:
@@ -137,9 +143,12 @@ The steps run one at a time, because a match allows one active job:
 5. The annotated video without it.
 
 On the development laptop's CPU, ball tracking took 1 h 20 min, events 3 s and
-each video about 2.5 min (the videos use the CPU on any machine). The GPU times
-are not measured yet. Progress is logged once a minute, and the run stops at
-the first job that fails.
+each video about 2.5 min (the videos use the CPU on any machine). On the GPU
+laptop (RTX 3050 Laptop, 4 GB) on 2026-12-09, each ball job took about 10 min,
+events under a second and each video about 3.5 min: 24.5 min in all. Progress is
+logged once a minute, and the run stops at the first job that fails. That run's
+results are recorded in [BALL_AND_EVENTS.md](BALL_AND_EVENTS.md) under "What was
+verified".
 
 The results go to `storage/gpu-runs/<date-time>/`: `results.md` (the summary),
 `results.json` (every number and job summary), `run.log` and `crop-*.png`.

@@ -1725,9 +1725,12 @@ no ball at all. On a live five-minute panorama, a spare ball beside the pitch
 first held the whole track. With such candidates dropped, the rerun followed the
 match ball in part of the clip, but a second stationary object just inside the
 2 m margin held 69 % of the track, and the job warned. Candidates at a spot
-occupied for a minute or more are now dropped as well; the clip has not been
-rerun with that change yet ([docs/GPU_BALL_RERUN.md](docs/GPU_BALL_RERUN.md)
-reruns it on a GPU laptop). The event rules have **no ground truth** and were
+occupied for a minute or more are now dropped as well. A rerun on a GPU laptop
+([docs/GPU_BALL_RERUN.md](docs/GPU_BALL_RERUN.md)) dropped that object and
+nothing else: 93 % of the located positions were on the pitch, but the ball was
+located in only 47 % of the sampled frames. In a visual check, about 24 of 30
+detected positions were on the ball; most others were people, such as a staff
+member carrying a white object along the touchline. The event rules have **no ground truth** and were
 tested only on synthetic positions. Possession, passes, turnovers and shot
 candidates are indications, not validated statistics.
 
@@ -1923,7 +1926,9 @@ Never present a controlled stationary QA clip as real player movement evidence.
   recall 0.204), which is the footage that has pitch coordinates. An airborne ball
   is mapped as if on the ground. Possession, passes, turnovers and shot
   candidates are unvalidated rules, with no event ground truth, and no xG is
-  computed. See [docs/BALL_AND_EVENTS.md](docs/BALL_AND_EVENTS.md).
+  computed. Objects lying still beside the pitch are dropped, but a moving one,
+  such as a white object carried along the touchline, can still be chosen as
+  the ball. See [docs/BALL_AND_EVENTS.md](docs/BALL_AND_EVENTS.md).
 - SQLite/WSL is validated. PostgreSQL deployment remains future work. External
   ffprobe was absent during local verification; the real OpenCV fallback works,
   while codec/container metadata remains unavailable with a warning.
@@ -1966,3 +1971,10 @@ Keep validated evaluation outputs, annotations and provenance available locally
 for the report; do not delete them as cleanup. Back up the database **and** its
 referenced storage together before moving/deploying a working installation.
 Human-readable evaluation documentation and small test fixtures remain source.
+
+## Licence
+
+This repository has no open-source licence. All rights are reserved: the code
+may be viewed here, but not copied, modified or redistributed without the
+authors' permission. Third-party libraries keep their own licences; Ultralytics
+YOLO, for example, is AGPL-3.0.
