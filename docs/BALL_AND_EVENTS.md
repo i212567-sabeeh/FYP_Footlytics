@@ -443,6 +443,15 @@ refused while ball or event jobs exist.
     and no shot candidates.
   - Both exports completed at 2560 × 458: 3.5 min with the ball trail (drawn on
     3,508 of 7,500 frames) and 3.3 min without it.
+  - A rule against the person at the touchline was checked before any was
+    added. Persons were detected around each of job 38's 1,118 detected
+    positions: 322 lay inside a person's box, and 60 lay between 15 % and 80 %
+    of the way down the box of a person standing within 3 m of a touchline. In
+    those 60 crops, 16 were the white object held at the touchline and 44 were
+    the match ball beside or in front of a player, so dropping them would lose
+    about three real balls for each wrong one. No rule was added: telling
+    players from other people would need their kit colours, which the ball job
+    does not use.
   - The filter removed the object it was built for, and the detected positions
     are now mostly the ball. But the ball is located in under half of the frames,
     the filled-in positions often miss it, and a person carrying a white object
