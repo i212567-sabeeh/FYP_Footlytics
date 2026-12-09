@@ -1,4 +1,4 @@
-# FOOTLYTICS — GPU Laptop Codex Handoff
+# FOOTLYTICS — GPU Laptop Handoff
 
 ## Purpose
 
@@ -6,7 +6,8 @@ This repository was transferred from the CPU development laptop to a GPU
 laptop so that computationally expensive FOOTLYTICS computer-vision
 experiments can be performed on CUDA.
 
-This document is an instruction file for Codex.
+This document is the instruction file for the experiment run on the GPU
+laptop.
 
 Read this entire document before modifying anything.
 
@@ -731,9 +732,9 @@ Do NOT:
 
 ---
 
-# 21. Expected First Codex Run
+# 21. Expected First Run
 
-When Codex receives this file on the GPU laptop, it should:
+On the GPU laptop, the first run should:
 
 1. audit repository and branch;
 2. verify RTX 3050 access from WSL;
@@ -782,9 +783,9 @@ tracking_comparison.csv
 
 ---
 
-# 23. Final Codex Response
+# 23. Final Report
 
-At completion report:
+At completion, report:
 
 ## GPU Environment
 

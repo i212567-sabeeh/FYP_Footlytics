@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only preflight for the GPU laptop (docs/GPU_LAPTOP_CODEX_HANDOFF.md).
+# Read-only preflight for the GPU laptop (docs/GPU_LAPTOP_HANDOFF.md).
 # It installs nothing, downloads nothing, changes nothing in Git and prints no
 # credentials. Run it inside WSL from anywhere in the repository:
 #
@@ -60,4 +60,4 @@ fi
 
 echo
 echo "=== PREFLIGHT COMPLETE ==="
-echo "Read docs/GPU_LAPTOP_CODEX_HANDOFF.md before making changes."
+echo "Read docs/GPU_LAPTOP_HANDOFF.md before making changes."
