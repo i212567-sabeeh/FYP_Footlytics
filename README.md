@@ -1730,9 +1730,11 @@ occupied for a minute or more are now dropped as well. A rerun on a GPU laptop
 nothing else: 93 % of the located positions were on the pitch, but the ball was
 located in only 47 % of the sampled frames. In a visual check, about 24 of 30
 detected positions were on the ball; most others were people, such as a staff
-member carrying a white object along the touchline. The event rules have **no ground truth** and were
-tested only on synthetic positions. Possession, passes, turnovers and shot
-candidates are indications, not validated statistics.
+member carrying a white object along the touchline. A live rerun on the
+development laptop's CPU (2026-12-10) produced the same track, which the app
+now shows. The event rules have **no ground truth** and were tested only on
+synthetic positions. Possession, passes, turnovers and shot candidates are
+indications, not validated statistics.
 
 ## Post-core additions — named players, paths, review and annotated video
 

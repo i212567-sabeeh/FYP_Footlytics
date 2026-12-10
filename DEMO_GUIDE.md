@@ -10,6 +10,10 @@ already exist. Choose and retain your own password privately.
 
 Prepare a short fixed-camera clip with visible verified pitch landmarks, or reuse
 an already processed match and explain which outputs were prepared in advance.
+The processed five-minute panorama is public footage whose players are unknown,
+so its squad holds placeholder players (Demo A1–A4 and Demo B1–B4). Four tracks
+are linked in advance (A1, A2, B1, B2); A3, A4, B3 and B4 are free to link during
+the demo. Say that these names are placeholders, not identified players.
 CPU processing can exceed a 5–10 minute demo, so precompute the long stages.
 Keep an untouched copy of the source and back up the database plus its storage.
 The Phase 18 still-frame QA clip is labelled controlled integration and must not
@@ -157,9 +161,11 @@ weaker ([README validation summary](README.md#validation-summary)):
   live five-minute panorama a spare ball beside the pitch held the whole ball
   track; with off-pitch candidates dropped, a second object just inside the 2 m
   margin still held 69 % of it, and the job warned. A filter for objects lying
-  still in one spot has since been added, but that clip has not been rerun with
-  it. Compare the tab's "On the pitch" count with the mapped positions before
-  presenting a track.
+  still in one spot removed that object in the current result (rerun on
+  2026-12-10): 93 % of the located positions are on the pitch, but the ball is
+  located in only 47 % of the sampled frames, and a person carrying a white
+  object along the touchline is still chosen at times. Compare the tab's "On the
+  pitch" count with the mapped positions before presenting a track.
 - Visible-team geometry is descriptive and does not infer tactical quality.
 - Player names come only from staff links; a link names one track, and a player
   whose identity switched to another track is not followed there.

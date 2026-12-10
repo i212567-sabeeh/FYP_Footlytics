@@ -415,9 +415,9 @@ refused while ball or event jobs exist.
   ran the ball job twice, then match events and both exports, on a GPU laptop
   (NVIDIA RTX 3050 Laptop, 4 GB, CUDA 13.0). It worked on a copy of the live
   database and match 5's files, at commit 58cb43c with default settings. The
-  results were compared here and not merged into the live database, where job 33
-  stays the current ball result. Job numbers below are those of the copy. The
-  five jobs took 24.5 min, and the logs held no errors.
+  results were compared here and not merged into the live database, which was
+  rerun itself on 2026-12-10 (next item). Job numbers below are those of the
+  copy. The five jobs took 24.5 min, and the logs held no errors.
   - With the filter off, as a control (job 37), ball tracking took 9.7 min on
     the GPU against 80 min for job 33 on the CPU, and matched job 33 to within
     two frames: 3,389 detected, 341 interpolated and 20 missing; 1,074 of 3,730
@@ -456,3 +456,27 @@ refused while ball or event jobs exist.
     are now mostly the ball. But the ball is located in under half of the frames,
     the filled-in positions often miss it, and a person carrying a white object
     along the touchline can still be chosen.
+- **Live rerun with the stationary filter (2026-12-10):** ball tracking, match
+  events and both exports ran again on match 5 through the live API, Redis and
+  worker, on the development laptop's CPU at commit fc018fa with default
+  settings. Every job completed, and the API and worker logs held no errors.
+  Live jobs 38–41 are not the copy's jobs with the same numbers.
+  - Ball tracking (job 38) ran for about 1 h 25 min, not counting 81 min in
+    which the laptop slept: midway, the charger lost power while the lid was
+    closed. The job carried on where it had stopped when the lid was opened.
+  - The track matched the GPU run's filtered track. All 3,750 sampled frames
+    had the same state (1,118 detected, 636 interpolated and 1,996 missing),
+    and 1,750 of the 1,754 located positions lay within 2 px of the GPU's.
+    1,632 of them (93.0 %) were on the pitch or within the 1 m tolerance. The
+    filter dropped 3,577 candidates (3,574 on the GPU), all at the same spot,
+    and the job gave the same warning: the ball was located in 47 % of
+    sampled frames.
+  - Match events (job 39) matched the copy's in every count: possession
+    attributed for 18.5 % of the analysed time, 13 spells, one pass, two
+    turnovers and no shot candidates.
+  - Both exports drew the 771 tracks on all 7,500 frames at 2560 × 458 in
+    2.2 min each: job 40 with the ball trail (drawn on 3,508 frames) and job 41
+    without it. They also drew the names of the four tracks that had been
+    linked to placeholder squad players that day.
+  - In the live app, job 38 is now the current ball result in place of job 33,
+    with job 39's events and job 41's export.

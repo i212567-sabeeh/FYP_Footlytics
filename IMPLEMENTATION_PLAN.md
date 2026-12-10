@@ -501,7 +501,8 @@ its outputs as available. Keep changes small enough to explain during the viva.
 
 ## Phase 15 — Computer-vision evaluation
 
-**Status: COMPLETE. Phase 16: OPTIONAL / DEFERRED.**
+**Status: COMPLETE.** Phase 16 was still optional and deferred at this point; it
+was added on 2026-12-07 as experimental (see Phase 16).
 
 - **Implemented:** Existing isolated evaluator extended with the inspected
   SoccerNet-GSR 1.3 adapter, lossless preparation and bounded orchestration of
@@ -579,8 +580,10 @@ added afterwards outside the validated core. Details:
     outside the pitch are now dropped before tracking (the spare ball lay
     5.8 m out). In the rerun, a second stationary object 1.3 m out, inside
     the margin, held 69 % of the track; the job warned, and the events
-    attributed possession for 7 % of the time. The stationary filter targets
-    that object; the clip has not been rerun with it yet. See
+    attributed possession for 7 % of the time. A stationary filter added next
+    removed that object in a live rerun on 2026-12-10: the ball was located in
+    47 % of the sampled frames, 93 % of those positions were on the pitch, and
+    possession was attributed for 18.5 % of the time. See
     docs/BALL_AND_EVENTS.md.
 
 ## Phase 17 — Optional possession/pass/shot inference
@@ -606,8 +609,9 @@ statistics.
 
 ## Phase 18 — Final integration testing and documentation
 
-**Status: COMPLETE.** Final core: Phases 1–15 plus Phase 18; Phases 16–17 remain
-**OPTIONAL / DEFERRED**, intentionally outside the validated core scope.
+**Status: COMPLETE.** Final core: Phases 1–15 plus Phase 18. At this release Phases
+16–17 were **OPTIONAL / DEFERRED**, intentionally outside the validated core scope;
+they were added on 2026-12-07 as experimental and remain outside it.
 
 - **Setup:** Fresh WSL CPU environment and frontend dependency installation,
   temporary base/head/base/head migrations, unique `0012_match_reports` head,
@@ -671,15 +675,15 @@ notification service was added; applicants contact their administrator.
   approval, selected club access, rejection, history, logout and admin-route
   denial. Desktop/390px/320px screenshots had no horizontal overflow or browser
   errors. QA accounts were isolated from development data; QA services stopped.
-- **Scope preserved:** Phases 16-17 remain OPTIONAL / DEFERRED; frozen Phase 15
+- **Scope preserved:** Phases 16-17 were still OPTIONAL / DEFERRED; frozen Phase 15
   evaluation and existing CV/analytics outputs were neither changed nor rerun.
 
 ## Post-Phase-18 hardening / polish
 
 **Status: implementation and documentation finalized.** Targeted post-fix
 verification passed; the complete backend suite was not rerun after the migration
-fix. Core phase statuses above are unchanged. Phases 16–17 remain OPTIONAL /
-DEFERRED. No ball/event work was added.
+fix. Core phase statuses above are unchanged. Phases 16–17 were still OPTIONAL /
+DEFERRED at this point. No ball/event work was added.
 
 - Required requested-role signup; exact-role admin approval; legacy requests kept.
 - Authoritative preparation reuse, preserved retries/history and compact UI states.
